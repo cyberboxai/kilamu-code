@@ -118,6 +118,14 @@ describe('call graph re-review regressions', () => {
     expect(calls(r)).toEqual(['symbol:src/t.ts#fmt -> symbol:src/t.ts#format @5']);
   });
 
+  it('third pass: a regex literal with an open bracket does not extend an arrow past its semicolon', () => {
+    const r = ts.extract('src/t.ts', ["import { connect } from './registry';", "const removeBrackets = (v) => v.replace(/[<[].+/, '').trim();", 'connect();',
+      'const SQUARE = /\\[([^\\]]+)\\]/g;', 'class C {', '  getImports = (id) => this.imports.get(id);', '}', ''].join('\n'), exists(['src/registry.ts']));
+    expect(r.symbols.find((x) => x.name === 'removeBrackets')).toMatchObject({ lineStart: 2, lineEnd: 2 });
+    expect(r.symbols.find((x) => x.name === 'C.getImports')).toMatchObject({ lineStart: 6, lineEnd: 6 });
+    expect(calls(r)).toEqual([]);
+  });
+
   it('R4/R5: multi-line JSX text and multi-line member parameters are not calls', () => {
     expect(tsCalls('src/Help.tsx', ['function sum(x) { return x; }', 'export function Help() {', '  return (', '    <p>', '      Use sum(a, b) to add numbers.', '    </p>', '  );', '}'])).toEqual([]);
     expect(tsCalls('src/t.ts', ['function sum(x) { return x; }', 'function make() {', '  return {', '    sum(', '      x,', '    ) { return x; },', '  };', '}'])).toEqual([]);

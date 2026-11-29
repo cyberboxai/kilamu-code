@@ -210,8 +210,9 @@ function arrowExpressionEnd(skel: string[], i: number): number | null {
   const body = first.slice(at + 2).trim();
   if (body.startsWith('{')) return null;
   const CONTINUES_AFTER = /[.?:+\-*/%&|^<>=,([{]\s*$/;
-  const CONTINUES_BEFORE = /^\s*(?:[.?:+\-*/%&|^<>=,)\]}]|=>)/;
+  const CONTINUES_BEFORE = /^\s*(?:[.?:+\-*/%&|^<>=,]|=>)/;
   let depth = 0;
+  let curly = 0;
   let seenBody = body.length > 0;
   for (let k = i; k < skel.length && k < i + 200; k++) {
     const line = skel[k]!;
@@ -223,8 +224,13 @@ function arrowExpressionEnd(skel: string[], i: number): number | null {
       const ch = line[c];
       if (ch === '(' || ch === '[' || ch === '{') depth++;
       else if (ch === ')' || ch === ']' || ch === '}') depth--;
+      if (ch === '{') curly++;
+      else if (ch === '}') curly--;
     }
     if (depth < 0) return k + 1;
+    // An expression body holds no top-level `;`: stop there even if a regex literal
+    // (kept as code in the skeleton) left a bracket unbalanced.
+    if (curly <= 0 && line.trimEnd().endsWith(';')) return k + 1;
     if (depth > 0 || !seenBody || CONTINUES_AFTER.test(line)) continue;
     let n = k + 1;
     while (n < skel.length && !skel[n]!.trim()) n++;
