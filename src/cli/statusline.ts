@@ -10,10 +10,10 @@ import { measured, unavailable } from '../core/tokens.ts';
 import type { HudState, UsageSample } from '../core/types.ts';
 import { parseStatuslinePayload, renderStatusline } from '../observability/statusline.ts';
 import { flag, parseSub, readStdin, str } from './args.ts';
+import type { CommandResult } from './output.ts';
 import { pluginRootPointer, recordPluginRoot } from './plugin-root.ts';
 
 export { pluginRootPointer, recordPluginRoot } from './plugin-root.ts';
-import type { CommandResult } from './output.ts';
 
 const PLUGIN_ROOT = resolve(import.meta.dirname, '..', '..');
 /**
@@ -25,8 +25,6 @@ const PLUGIN_ROOT = resolve(import.meta.dirname, '..', '..');
 export function shimPath(): string {
   return join(userConfigDir(), 'statusline.sh');
 }
-
-
 
 export function statuslineCommand(): string {
   return `"${shimPath()}"`;
@@ -45,7 +43,6 @@ ROOT=""
 exec "$ROOT/bin/kilamu" statusline
 `;
 }
-
 
 /** Is this statusLine command one Kilamu installed (current shim or legacy direct path)? */
 function isKilamuCommand(cmd: unknown): boolean {

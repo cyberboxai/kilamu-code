@@ -136,12 +136,23 @@ const HANDLERS: Record<string, (app: CoreApp, p: Payload) => HookOutcome | Promi
   'session-end': sessionEnd,
 };
 
-/** Entry for `kilamu hook <event>`; reads the hook JSON from stdin. */
-export async function runHook(event: string, rawInput?: string): Promise<HookOutcome> {
-  const handler = HANDLERS[event];
+/** Event names with a handler; must equal `HOOK_EVENTS` in hook-gate.ts (asserted by a test). */
+export const HANDLED_EVENTS: readonly string[] = Object.keys(HANDLERS);
+
+/**
+ * Entry for `kilamu hook <event>`; reads the hook JSON from stdin unless given. `preludeDone` means
+ * the caller (cli.ts) already ran `hookPrelude` and it said the full handler must run.
+ */
+export async function runHook(event: string, rawInput?: string, opts: { preludeDone?: boolean } = {}): Promise<HookOutcome> {
+  const handler = Object.hasOwn(HANDLERS, event) ? HANDLERS[event] : undefined;
   if (!handler) return { stderr: `kilamu: unknown hook event ${event}`, exitCode: 1 };
-  const parsed = parsePayload(rawInput ?? (await readStdin(4 * 1024 * 1024)));
-  const early = hookPrelude(event, parsed);
+  let parsed: Payload | null;
+  try {
+    parsed = parsePayload(rawInput ?? (await readStdin(4 * 1024 * 1024)));
+  } catch {
+    return { exitCode: 0 };
+  }
+  const early = opts.preludeDone ? null : hookPrelude(event, parsed);
   if (early || !parsed) return early ?? { exitCode: 0 };
   const payload = parsed;
   const root = projectRoot(payload);

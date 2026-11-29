@@ -7,7 +7,7 @@ import { errorMessage, isKilamuError, KilamuError } from './core/errors.ts';
 import { DATA_DIR_NAME, findProjectRoot, projectPaths } from './core/paths.ts';
 import { isInitialized } from './core/trust.ts';
 import { flag, parse, readStdin } from './cli/args.ts';
-import { hookPrelude, parsePayload } from './cli/hook-gate.ts';
+import { HOOK_EVENTS, hookPrelude, parsePayload, type HookOutcome } from './cli/hook-gate.ts';
 import { emit, type CommandResult } from './cli/output.ts';
 
 // Command modules are imported on demand: every module a process loads costs Node type stripping,
@@ -152,9 +152,19 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (cmd === 'hook') {
       const event = rest[0] ?? '';
-      const raw = await readStdin(4 * 1024 * 1024);
-      // Most hook calls are no-ops (projects without Kilamu state): answer those without loading the hook modules.
-      const out = hookPrelude(event, parsePayload(raw)) ?? (await (await import('./cli/hooks.ts')).runHook(event, raw));
+      if (!HOOK_EVENTS.has(event)) {
+        process.stderr.write(`kilamu: unknown hook event ${event}\n`);
+        return 1;
+      }
+      let out: HookOutcome;
+      try {
+        const raw = await readStdin(4 * 1024 * 1024);
+        // Most hook calls are no-ops (projects without Kilamu state): answer those without loading the hook modules.
+        out = hookPrelude(event, parsePayload(raw)) ?? (await (await import('./cli/hooks.ts')).runHook(event, raw, { preludeDone: true }));
+      } catch {
+        // A hook must never break the session (oversized or broken stdin, a failed import, ...).
+        return 0;
+      }
       if (out.stdout) process.stdout.write(out.stdout);
       if (out.stderr) process.stderr.write(`${out.stderr}\n`);
       return out.exitCode;

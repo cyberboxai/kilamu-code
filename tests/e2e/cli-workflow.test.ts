@@ -75,6 +75,10 @@ describe('kilamu CLI end-to-end', { timeout: 240_000 }, () => {
     }
     expect(k(['hook', 'session-start'], 'not json').code).toBe(0);
     expect(k(['hook', 'no-such-event'], '{}').code).toBe(1);
+    // An oversized payload (e.g. huge Bash output) must never surface as a hook error.
+    const huge = k(['hook', 'post-tool-use'], JSON.stringify({ tool_name: 'Bash', cwd: root, tool_response: { stdout: 'x'.repeat(5 * 1024 * 1024) } }));
+    expect(huge.code).toBe(0);
+    expect(huge.err).toBe('');
     expect(existsSync(join(root, '.kilamu'))).toBe(false);
   });
 

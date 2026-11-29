@@ -101,10 +101,10 @@ Each decision is listed with its context, choice, rationale and consequences. Su
   - **Result.** About 1.3 s for every hook, statusline render and command, MEASURED. That included the SessionStart hook in projects that never ran `kilamu init`.
 - **Decision.**
   1. **`CoreApp`** (`src/core-app.ts`: runtime, executions, events, usage, session) for hooks and the statusline. `App extends CoreApp` adds knowledge, memory, artifacts and verification for commands.
-  2. **`cli.ts`** loads command modules, hooks, statusline, doctor and config with dynamic `import()` on demand. Its static graph is 8 modules.
+  2. **`cli.ts`** loads command modules, hooks, statusline, doctor and config with dynamic `import()` on demand. Its static graph is 10 modules; the no-op hook path loads 7.
   3. **Hook fast path.** `cli/hook-gate.ts` handles the hook prelude (parse the payload, update the plugin-root pointer, check trust) without loading the hook modules. Projects without Kilamu state end there.
   4. **Opt-in Bash compression** loads its modules inside the handler.
-  5. **Launcher.** It execs one plain-JS entry (`src/entry.mjs`) that checks the Node version, hides only `ExperimentalWarning`, then imports the CLI.
+  5. **Launcher.** It execs one plain-JS entry (`src/entry.mjs`) that checks the Node version, then imports the CLI. Its warning filter (`src/warnings.mjs`) hides only `ExperimentalWarning`, honours `NODE_NO_WARNINGS`, `--no-warnings` and `--trace-warnings`, and prints in Node's format.
 
   `tests/unit/core/startup-graph.test.ts` pins the static graphs of these entry points.
 - **Rejected.**
