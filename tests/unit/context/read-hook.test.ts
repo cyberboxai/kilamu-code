@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ReadTracker } from '../../../src/context/dedup.ts';
 import { READ_HASH_MAX_BYTES, recordReadPayload } from '../../../src/context/read-hook.ts';
@@ -45,6 +46,23 @@ describe('recordReadPayload hardening (ADR-017 review)', () => {
       expect(read(join(root, 'zero.md'))).toBeNull();
       expect(Date.now() - t1).toBeLessThan(2_000);
     }
+  });
+
+  it('hashes the checked path, not a raw `link/../x` form that the OS would resolve outside', () => {
+    mkdirSync(join(outside, 'deep'), { recursive: true });
+    writeFileSync(join(outside, 'notes.md'), 'outside\n');
+    writeFileSync(join(root, 'notes.md'), 'inside\n');
+    symlinkSync(join(outside, 'deep'), join(root, 'lnk'), 'dir');
+    // Built with `sep`, not join(): join() would normalise the `..` away.
+    expect(read([root, 'lnk', '..', 'notes.md'].join(sep))).toBe('notes.md');
+    expect(sha('notes.md')).toBe(createHash('sha256').update('inside\n').digest('hex'));
+  });
+
+  it('ignores a harmless-looking name that links to a sensitive file inside the project', () => {
+    writeFileSync(join(root, '.env'), 'API_KEY=x\n');
+    symlinkSync(join(root, '.env'), join(root, 'notes.md'));
+    expect(read(join(root, 'notes.md'))).toBeNull();
+    expect(tracker.stats('s1').totalReads).toBe(0);
   });
 
   it('ignores symlinks to files outside the project and sensitive paths', () => {

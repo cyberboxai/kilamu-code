@@ -28,6 +28,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ### Fixed
 - **PostToolUse compression never applied.** Claude Code accepts a replacement for Bash output only in Bash's own shape (`stdout`, `stderr`, `interrupted`, `isImage`) and silently ignored the plain string Kilamu sent. Found by a live headless check, fixed and re-verified live. Output at Claude Code's read-back cap (30,000 characters by default) is no longer replaced: the hook sees only its head, and Claude Code keeps the full output in a file.
+- **Sensitive files behind a harmless name.** Context packs, memory sources and the read hook checked the sensitive-file rules against the path as named only, so a symlink such as `notes.md → .env` passed. They now also check what the path resolves to, as `readProjectFile` already did (follow-up from the PR #13 security review).
+- **Path containment (security).** `safeResolve` now checks the nearest existing path, so a not-yet-created file under a symlinked directory that points outside the project is rejected, and so is a dangling symlink. Before, only paths that already existed were checked, so `kilamu memory export --dir` could write outside the project through a planted symlink.
 - **Start-up time (ADR-018).** Every `kilamu` process used to load nearly the whole CLI, taking about 1.3 s. Now:
   - hooks use a lighter `CoreApp`, and commands load on demand;
   - in a project without Kilamu, hooks finish without loading the hook modules;
