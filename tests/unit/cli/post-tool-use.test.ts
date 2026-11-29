@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { postToolUse } from '../../../src/cli/hooks.ts';
+import { bashOutputCap, postToolUse } from '../../../src/cli/hooks.ts';
 import { CoreApp } from '../../../src/core-app.ts';
 import { openRuntime } from '../../../src/runtime.ts';
 
@@ -43,5 +43,14 @@ describe('PostToolUse Bash compression', () => {
     expect((await postToolUse(app, payload({ stdout: big, isImage: true }))).stdout).toBeUndefined();
     app.rt.config.context.compressToolOutput = false;
     expect((await postToolUse(app, payload({ stdout: big }))).stdout).toBeUndefined();
+  });
+
+  it('leaves output at Claude Code\'s cap alone: the hook sees only its head, Claude Code keeps the full file', async () => {
+    const capped = 'y'.repeat(30_000);
+    expect((await postToolUse(app, payload({ stdout: capped }))).stdout).toBeUndefined();
+    expect(bashOutputCap({})).toBe(30_000);
+    expect(bashOutputCap({ BASH_MAX_OUTPUT_LENGTH: '80000' })).toBe(80_000);
+    expect(bashOutputCap({ BASH_MAX_OUTPUT_LENGTH: '999999' })).toBe(150_000);
+    expect(bashOutputCap({ BASH_MAX_OUTPUT_LENGTH: 'abc' })).toBe(30_000);
   });
 });

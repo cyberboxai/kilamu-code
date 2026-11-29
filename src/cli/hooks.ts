@@ -133,6 +133,12 @@ export function taskCompleted(app: CoreApp, p: Payload): HookOutcome {
   };
 }
 
+/** Claude Code's Bash read-back window: `BASH_MAX_OUTPUT_LENGTH` (default 30,000, hard ceiling 150,000). */
+export function bashOutputCap(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.BASH_MAX_OUTPUT_LENGTH);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, 150_000) : 30_000;
+}
+
 export async function postToolUse(app: CoreApp, p: Payload): Promise<HookOutcome> {
   const cfg = app.rt.config.context;
   if (!cfg.compressToolOutput || p.tool_name !== 'Bash') return { exitCode: 0 };
@@ -140,6 +146,9 @@ export async function postToolUse(app: CoreApp, p: Payload): Promise<HookOutcome
   if (resp.isImage === true) return { exitCode: 0 };
   const out = [s(resp.stdout), s(resp.stderr)].filter(Boolean).join('\n');
   if (out.length < cfg.compressThresholdChars) return { exitCode: 0 };
+  // At Claude Code's read-back cap the hook only sees the head of the output, while Claude Code itself saves
+  // the full output to a file and points the model at it. Replacing it there would lose the tail (seen live).
+  if (out.length >= bashOutputCap()) return { exitCode: 0 };
   const input = (typeof p.tool_input === 'object' && p.tool_input !== null ? p.tool_input : {}) as Record<string, unknown>;
   const command = s(input.command) ?? 'bash';
   // Loaded on demand: compression is opt-in, and every other hook should not pay for these modules.
