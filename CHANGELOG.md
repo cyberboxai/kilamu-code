@@ -17,6 +17,14 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
 
 ### Fixed
+- **Start-up time (ADR-018).** Every `kilamu` process used to load nearly the whole CLI, taking about 1.3 s. Now:
+  - hooks use a lighter `CoreApp`, and commands load on demand;
+  - in a project without Kilamu, hooks finish without loading the hook modules;
+  - the launcher starts one Node process instead of two.
+
+  Times, MEASURED, side by side: SessionStart in a project without Kilamu 1.27 s → 0.55 s; hooks with Kilamu about 1.29 s → 0.86 s; statusline 1.34 s → 0.93 s; `version` 1.35 s → 0.55 s.
+- **CLI lookup.** Commands are looked up with `Object.hasOwn`, so names like `constructor` are reported as unknown.
+- **Hook failures.** Every failure inside `kilamu hook` exits 0, never a hook error. That includes an oversized stdin payload and a failed import.
 - **Cross-layer linking.** Indexing now covers every schema source before any code file. Previously a code file indexed before a non-SQL schema source (for example `prisma/schema.prisma`) missed its columns for that run.
 - **Trial inputs.** The A/B harness copies only a fixture's git-visible files, so ignored local state no longer leaks into trials.
 - **Tamper check.** The hash now covers nested directories and uses the trial copy as its baseline.

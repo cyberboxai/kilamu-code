@@ -16,7 +16,7 @@ Kilamu Code has two layers. The model reasons and the engine keeps the books. Th
 └────────┼────────────────────────────────────┼─────────────────────────────────┘
          ▼                                    │
 ┌──────────────────────── KILAMU ENGINE (Node ≥22.18, zero deps) ──────────────┐
-│ cli.ts ─► app.ts (composition root, lazy services)                           │
+│ cli.ts ─► core-app.ts | app.ts (loaded on demand, ADR-018)                   │
 │                                                                              │
 │  orchestrator/   graph (validate, DAG, conflicts) · mode (SINGLE/SUBAGENT/   │
 │                  TEAM) · planner (intake) · brief (agent context)            │
