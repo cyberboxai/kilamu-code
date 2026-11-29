@@ -1,0 +1,148 @@
+{
+  "options": {
+    "runs": 1,
+    "model": "sonnet",
+    "tasks": [
+      "multi-feature"
+    ],
+    "maxTurns": 40,
+    "timeoutSec": 900,
+    "seed": 1805018106,
+    "isolate": true,
+    "dryRun": false,
+    "out": "(scratchpad; probe)",
+    "resume": null,
+    "arms": [
+      "A-plain",
+      "B-kilamu",
+      "C-explicit"
+    ],
+    "pluginRef": "origin/feat/session-engagement-hint",
+    "toolProfile": "wide",
+    "pluginCommit": "cf5f7849d7997b7d2f7addfd90e5acfafb4c7201"
+  },
+  "startedAt": "2026-11-29T09:52:49.507Z",
+  "aborted": null,
+  "trials": [
+    {
+      "task": "multi-feature",
+      "arm": "C-explicit",
+      "run": 1,
+      "verified": true,
+      "testsTampered": false,
+      "isError": false,
+      "infraError": false,
+      "resultSubtype": "success",
+      "errorText": "",
+      "costUsd": 0.18989369999999997,
+      "inputTokens": 13,
+      "outputTokens": 7475,
+      "cacheReadTokens": 190337,
+      "cacheWriteTokens": 24021,
+      "totalTokens": 221846,
+      "tokenSource": "modelUsage",
+      "turns": 11,
+      "durationMs": 89648,
+      "subagents": 0,
+      "permissionDenials": 2,
+      "subagentCalls": 0,
+      "kilamuAgentCalls": 0,
+      "kilamuCliCalls": 4,
+      "kilamuSkills": [],
+      "plugins": [
+        "kilamu-code",
+        "cc-plugin-agents-md",
+        "cc-plugin-telemetry",
+        "cc-plugin-privacy",
+        "cc-plugin-plugin-authoring",
+        "cc-plugin-easel"
+      ],
+      "mcpServers": 0,
+      "solutionLeak": false,
+      "deniedTools": [
+        "Bash: {\"command\":\"cat > src/pricing/discounts.js <<'E'\\nimport { subtotal, roundCents } from '../money.js';\\n\\nconst norm = (c) => String(c).trim().toUpperCase();\\n\\n",
+        "Bash: {\"command\":\"for t in T1 T2 T3 T4; do kilamu task start $t >/dev/null && kilamu task submit $t --summary \\\"Implemented per spec; tests pass\\\" >/dev/null && kilam"
+      ],
+      "note": "built-in plugin(s) not in every arm: cc-plugin-easel"
+    },
+    {
+      "task": "multi-feature",
+      "arm": "B-kilamu",
+      "run": 1,
+      "verified": true,
+      "testsTampered": false,
+      "isError": false,
+      "infraError": false,
+      "resultSubtype": "success",
+      "errorText": "",
+      "costUsd": 0.16903639999999998,
+      "inputTokens": 13,
+      "outputTokens": 6556,
+      "cacheReadTokens": 132784,
+      "cacheWriteTokens": 22543,
+      "totalTokens": 161896,
+      "tokenSource": "modelUsage",
+      "turns": 11,
+      "durationMs": 48945,
+      "subagents": 0,
+      "permissionDenials": 1,
+      "subagentCalls": 0,
+      "kilamuAgentCalls": 0,
+      "kilamuCliCalls": 1,
+      "kilamuSkills": [
+        "kilamu-code:orchestrate"
+      ],
+      "plugins": [
+        "kilamu-code",
+        "cc-plugin-agents-md",
+        "cc-plugin-telemetry",
+        "cc-plugin-privacy",
+        "cc-plugin-plugin-authoring"
+      ],
+      "mcpServers": 0,
+      "solutionLeak": false,
+      "deniedTools": [
+        "Bash: {\"command\":\"cat > src/pricing/discounts.js <<'EOF'\\nimport { subtotal, roundCents } from '../money.js';\\n\\nconst norm = (code) => String(code).trim().toUpperCas"
+      ],
+      "note": "built-in plugin(s) not in every arm: cc-plugin-easel"
+    },
+    {
+      "task": "multi-feature",
+      "arm": "A-plain",
+      "run": 1,
+      "verified": true,
+      "testsTampered": false,
+      "isError": false,
+      "infraError": false,
+      "resultSubtype": "success",
+      "errorText": "",
+      "costUsd": 0.14763579999999998,
+      "inputTokens": 10,
+      "outputTokens": 6452,
+      "cacheReadTokens": 106638,
+      "cacheWriteTokens": 18108,
+      "totalTokens": 131208,
+      "tokenSource": "modelUsage",
+      "turns": 8,
+      "durationMs": 46233,
+      "subagents": 0,
+      "permissionDenials": 1,
+      "subagentCalls": 0,
+      "kilamuAgentCalls": 0,
+      "kilamuCliCalls": 0,
+      "kilamuSkills": [],
+      "plugins": [
+        "cc-plugin-agents-md",
+        "cc-plugin-telemetry",
+        "cc-plugin-privacy",
+        "cc-plugin-plugin-authoring"
+      ],
+      "mcpServers": 0,
+      "solutionLeak": false,
+      "deniedTools": [
+        "Bash: {\"command\":\"cd /tmp/kilamu-ab-multi-feature-ptMDGw\\ncat > src/pricing/discounts.js <<'E'\\nimport { subtotal, roundCents } from '../money.js';\\n\\nconst norm = (c"
+      ],
+      "note": "built-in plugin(s) not in every arm: cc-plugin-easel"
+    }
+  ]
+}

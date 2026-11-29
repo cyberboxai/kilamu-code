@@ -231,10 +231,13 @@ export function classifyResult(result: Record<string, unknown> | null): ResultCl
 }
 
 /**
- * Keys (`task#run`) of pairs from an earlier run that can be kept on resume: exactly one trial per
- * arm and no session error in either. Anything else is re-run.
+ * Keys (`task#run`) of groups from an earlier run that can be kept on resume: exactly one trial per
+ * arm in `arms` and no session error in any. Anything else is re-run.
  */
-export function completePairs(trials: ReadonlyArray<{ task: string; run: number; arm: string; isError: boolean; infraError?: boolean }>): Set<string> {
+export function completePairs(
+  trials: ReadonlyArray<{ task: string; run: number; arm: string; isError: boolean; infraError?: boolean }>,
+  arms: readonly string[] = ['A-plain', 'B-kilamu'],
+): Set<string> {
   const byKey = new Map<string, typeof trials[number][]>();
   for (const t of trials) {
     const k = `${t.task}#${t.run}`;
@@ -242,8 +245,21 @@ export function completePairs(trials: ReadonlyArray<{ task: string; run: number;
   }
   const done = new Set<string>();
   for (const [k, ts] of byKey) {
-    const arms = new Set(ts.map((t) => t.arm));
-    if (ts.length === 2 && arms.size === 2 && ts.every((t) => !t.isError && !t.infraError)) done.add(k);
+    const seen = new Set(ts.map((t) => t.arm));
+    const exact = ts.length === arms.length && seen.size === arms.length && arms.every((a) => seen.has(a));
+    if (exact && ts.every((t) => !t.isError && !t.infraError)) done.add(k);
   }
   return done;
+}
+
+/** Bash command prefixes a trial may run. `narrow` reproduces runs up to 2026-11-29; `wide` removes the shared denial churn they showed. */
+export const TOOL_PROFILES: Record<'narrow' | 'wide', readonly string[]> = {
+  narrow: ['node', 'npm', 'git', 'ls', 'cat'],
+  wide: ['node', 'npm', 'git', 'ls', 'cat', 'sed', 'python3', 'grep', 'mkdir', 'cd', 'head', 'tail', 'wc'],
+};
+
+/** A git ref is passed to git as a positional argument: refuse anything that could be read as an option. */
+export function assertSafeRef(ref: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/@^~{}-]{0,199}$/.test(ref)) throw new Error(`unsafe or invalid git ref: ${JSON.stringify(ref).slice(0, 80)}`);
+  return ref;
 }

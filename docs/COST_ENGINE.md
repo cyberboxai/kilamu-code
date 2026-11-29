@@ -168,3 +168,33 @@ The gaps above are addressed in the harness. Its first full run is reported belo
 - **Engagement has to be designed, not hoped for.** It needs a SessionStart hint in initialised projects or a prompt-classification hook. Its own overhead must then be benchmarked.
 
 No savings percentage versus plain Claude Code is claimed. The measured effect of the plugin as installed is a cost increase.
+
+### Harness v3: measuring engagement
+Three options prepare the next run. Measuring the ADR-016 hint needs all three.
+
+- **`--arms A,B,C`.** C is Kilamu with the identical prompt prefixed by `/kilamu-code:orchestrate`, so it measures Kilamu *when used*, separately from whether the model chooses it (arm B). The default stays `A,B`. Shuffling a two-arm list consumes the seed exactly as before: a dry run with the full run's seed reproduces its 70-trial order line for line.
+- **`--plugin-ref <git ref>`.** The plugin is staged from a ref via `git archive`, for example the hint branch, without checking it out. The resolved commit is recorded, and `--resume` re-stages that exact commit. Refs that could be read as git options are refused.
+- **`--tool-profile wide|narrow`.**
+  - `wide` (default) adds `sed`, `python3`, `grep`, `mkdir`, `cd`, `head`, `tail` and `wc`. These remove the denial churn shared by both arms (55 and 50 denials in the full run).
+  - `node` was already allowed, so `python3` adds no new capability class.
+  - `narrow` reproduces the earlier runs. A resume of an older file uses it automatically.
+
+**Proposed run (needs the founder's go-ahead).**
+- **Command.** `--arms A,B,C --plugin-ref <hint branch> --isolate --runs 3`: 7 tasks × 3 runs × 3 arms = 63 trials.
+- **ESTIMATED cost.** Arms A and B cost about 0.09 USD per trial in the full run. Arm C runs orchestration (planning, possibly subagents, `kilamu verify`), and its cost is unknown, assumed to be 3–6× that. The total is about 10–20 USD.
+- **Probe first.** One group on `multi-feature`, about 1 USD, confirms that arm C's slash-command invocation works in `-p` mode.
+
+**Probe run (2026-11-29, 0.51 USD, n = 1, indicative only).**
+- **Settings.** `--runs 1 --tasks multi-feature --arms A,B,C --plugin-ref origin/feat/session-engagement-hint --isolate`, `wide` tools. Raw data: `docs/benchmarks/probe-2026-11-29-abc-multi-feature.json`.
+
+| arm | verified | cost USD | turns | duration | Kilamu engagement |
+|---|---|---|---|---|---|
+| A plain | yes | 0.148 | 8 | 46 s | none |
+| B + ADR-016 hint | yes | 0.169 (+14%) | 11 | 49 s | invoked `kilamu-code:orchestrate`, 1 `kilamu` CLI call |
+| C explicit `/kilamu-code:orchestrate` | yes | 0.190 (+29%) | 11 | 90 s | 4 `kilamu` CLI calls (the slash invocation works in `-p` mode) |
+
+- **The hint changed behaviour.** With it, the model invoked Kilamu on its own. The full run without the hint had 0 of 35.
+- **No arm spawned a subagent.** On this task Kilamu added planning and verification cost but no parallelism.
+- **Isolation.** `cc-plugin-easel` differed between arms, which is tolerated and recorded.
+- **Not shown.** Whether engagement pays off. That needs the full run at N ≥ 3, and ideally a task large enough for SUBAGENT mode.
+
