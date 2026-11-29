@@ -20,6 +20,6 @@
     "local-first"
   ],
   "network": {
-    "hosts": []
+    "hosts": ["registry.npmjs.org"]
   }
 }

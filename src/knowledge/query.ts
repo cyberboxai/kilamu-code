@@ -28,7 +28,7 @@ export interface ImpactReport {
   truncated: boolean;
 }
 
-export type CoverageConfidence = 'structural-heuristic' | 'text-only' | 'unsupported';
+export type CoverageConfidence = 'structural-syntax' | 'structural-heuristic' | 'text-only' | 'unsupported';
 
 export interface CoverageRow {
   language: string;
@@ -329,6 +329,7 @@ interface Frontier {
 function coverageConfidence(parser: string, status: string): CoverageConfidence {
   if (status === 'SKIPPED' || parser === NO_PARSER.name) return 'unsupported';
   if (parser === TEXT_PARSER.name || parser === PDF_PARSER.name) return 'text-only';
+  if (parser.endsWith('-tree-sitter')) return 'structural-syntax';
   return 'structural-heuristic';
 }
 

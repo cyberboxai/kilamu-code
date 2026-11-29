@@ -4,6 +4,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Tree-sitter parsers for TS/JS and Python (ADR-019).** The first `kilamu index` in a project with those files downloads the pinned `web-tree-sitter` runtime and grammars (about 5.7 MB) from the npm registry, checked against pinned SHA-512 and SHA-256 hashes, and caches them per user. Declarations then have exact ranges and calls come from the syntax tree, so strings, regex literals, templates and JSX can no longer fake or hide a call. Offline, or with `indexing.treeSitter: "off"`, indexing uses the heuristic parsers. `kilamu doctor` and `kilamu index` report the state, and coverage shows `structural-syntax`.
 - **Knowledge graph: call graph.** The TS/JS (parser version 3) and Python (parser version 2) extractors emit `CALLS` edges for calls that resolve locally, through `this`/`self`, or through a named or namespace import. `kilamu impact` follows callers, ranking them above files that only import. Both languages are re-indexed. Template literals nested inside `${}` are now lexed correctly, and arrows with an expression body no longer extend past their line in code without semicolons.
 - **Windows CI** (Node 22). On Windows, `npm` and `npx` verification commands run through `node` with npm's CLI script, still without a shell. Other `.cmd`/`.bat` programs fail with an explanation.
 - **Knowledge graph: PHP.**

@@ -46,10 +46,61 @@ const contains = (outer: SymbolRecord, inner: SymbolRecord): boolean => outer.li
  * as a call. Each caller→callee pair is emitted once, at its first line.
  */
 export function callEdges(b: ResultBuilder, lines: readonly string[], scope: CallScope): void {
+  const declaredAt = new Map<number, Set<string>>();
+  for (const s of b.symbols) {
+    if (!isCallable(s) && s.kind !== 'class') continue;
+    const set = declaredAt.get(s.lineStart) ?? new Set<string>();
+    set.add(simple(s.name));
+    declaredAt.set(s.lineStart, set);
+  }
+  const jsxText = scope.jsx ? jsxTextLines(lines) : null;
+  const sites: CallSite[] = [];
+  for (let ln = 1; ln <= lines.length; ln++) {
+    const line = lines[ln - 1]!;
+    if (jsxText?.[ln]) continue;
+    for (const m of callSites(line)) {
+      const { qualifier, name } = m;
+      const before = line.slice(0, m.index);
+      if (!qualifier && DECLARING.test(before)) continue;
+      if (!qualifier && declaredAt.get(ln)?.has(name)) continue; // the declaration itself (`foo(a) {`, `def foo(`)
+      if (!qualifier && scope.memberDeclarations && MEMBER_PREFIX.test(before) && /^[{:]/.test(afterParen(lines, ln - 1, m.paren) ?? '')) continue;
+      if (scope.jsx && inJsxText(before)) continue;
+      sites.push({ line: ln, qualifier, name });
+    }
+  }
+  emitCallEdges(b, sites, scope);
+}
+
+/** A call site: `name(` or `qualifier.name(` at a 1-based line. */
+export interface CallSite {
+  line: number;
+  qualifier: string | undefined;
+  name: string;
+  /**
+   * Caller symbol name when the source knows it exactly (syntax trees); null for top-level code.
+   * Undefined: attribute by line to the innermost function/method (line scanner).
+   */
+  owner?: string | null;
+}
+
+/**
+ * Resolve call sites (from the line scanner or a syntax tree) to CALLS edges, attributing each to the
+ * innermost function/method whose range holds its line.
+ */
+export function emitCallEdges(
+  b: ResultBuilder, sites: readonly CallSite[], scope: Pick<CallScope, 'selfWords' | 'imported'>,
+  /** Exact nesting from a syntax tree: declared function/class name → enclosing callable of each declaration (null at file level). */
+  nesting?: ReadonlyMap<string, ReadonlySet<string | null>>,
+): void {
+  if (sites.length === 0) return;
   const rel = b.rel;
   const names = new Set(b.symbols.filter((s) => s.kind !== 'column' && s.kind !== 'endpoint').map((s) => s.name));
   const callers = b.symbols.filter(isCallable).sort((x, y) => x.lineStart - y.lineStart || y.lineEnd - x.lineEnd);
   if (callers.length === 0) return;
+  if (nesting) {
+    emitWithNesting(b, sites, scope, nesting, names, callers);
+    return;
+  }
   // A function/class nested in a callable is not file-level; inside its parent it shadows imports.
   const order = new Map(b.symbols.map((x, k) => [x, k]));
   const parentOf = (s: SymbolRecord): SymbolRecord | undefined => {
@@ -70,17 +121,12 @@ export function callEdges(b: ResultBuilder, lines: readonly string[], scope: Cal
     else if (!s.name.includes('.')) local.add(s.name);
   }
   // Innermost caller per line: later-starting (nested) callers overwrite their parents.
-  const owner = new Array<SymbolRecord | undefined>(lines.length + 1);
-  for (const c of callers) for (let ln = c.lineStart; ln <= Math.min(c.lineEnd, lines.length); ln++) owner[ln] = c;
-  const declaredAt = new Map<number, Set<string>>();
-  for (const s of b.symbols) {
-    if (!isCallable(s) && s.kind !== 'class') continue;
-    const set = declaredAt.get(s.lineStart) ?? new Set<string>();
-    set.add(simple(s.name));
-    declaredAt.set(s.lineStart, set);
-  }
-  const seen = new Set<string>();
-  const jsxText = scope.jsx ? jsxTextLines(lines) : null;
+  let lastLine = 0;
+  for (const x of sites) if (x.line > lastLine) lastLine = x.line;
+  const owner = new Array<SymbolRecord | undefined>(lastLine + 1);
+  for (const c of callers) for (let ln = c.lineStart; ln <= Math.min(c.lineEnd, lastLine); ln++) owner[ln] = c;
+  const seen = existingCalls(b);
+  const byName = new Map(callers.map((c) => [c.name, c]));
 
   const resolve = (caller: SymbolRecord, qualifier: string | undefined, name: string, ln: number): { ref: NodeRef; confidence: number } | null => {
     if (qualifier === undefined) {
@@ -101,27 +147,101 @@ export function callEdges(b: ResultBuilder, lines: readonly string[], scope: Cal
     return null;
   };
 
-  for (let ln = 1; ln <= lines.length; ln++) {
-    const caller = owner[ln];
+  for (const site of [...sites].sort((x, y) => x.line - y.line)) {
+    const caller = site.owner === undefined ? owner[site.line] : site.owner === null ? undefined : byName.get(site.owner);
     if (!caller) continue;
-    const line = lines[ln - 1]!;
-    if (jsxText?.[ln]) continue;
-    for (const m of callSites(line)) {
-      const { qualifier, name } = m;
-      const before = line.slice(0, m.index);
-      if (!qualifier && DECLARING.test(before)) continue;
-      if (!qualifier && declaredAt.get(ln)?.has(name)) continue; // the declaration itself (`foo(a) {`, `def foo(`)
-      if (!qualifier && scope.memberDeclarations && MEMBER_PREFIX.test(before) && /^[{:]/.test(afterParen(lines, ln - 1, m.paren) ?? '')) continue;
-      if (scope.jsx && inJsxText(before)) continue;
-      const target = resolve(caller, qualifier, name, ln);
-      if (!target) continue;
-      const src = symbolRef(rel, caller.name);
-      if (target.ref === src) continue; // recursion adds no impact information
-      const key = `${src}\0${target.ref}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      b.edge(src, 'CALLS', target.ref, ln, target.confidence);
+    const target = resolve(caller, site.qualifier, site.name, site.line);
+    if (!target) continue;
+    const src = symbolRef(rel, caller.name);
+    if (target.ref === src) continue; // recursion adds no impact information
+    const key = `${src}\0${target.ref}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    b.edge(src, 'CALLS', target.ref, site.line, target.confidence);
+  }
+}
+
+/** Caller→callee pairs already emitted into `b`, so a second pass (tree, then line scanner) adds no duplicates. */
+function existingCalls(b: ResultBuilder): Set<string> {
+  const seen = new Set<string>();
+  for (const e of b.edges) if (e.rel === 'CALLS') seen.add(`${e.src}\0${e.dst}`);
+  return seen;
+}
+
+/**
+ * Tree path: nesting is exact, so file-level names and shadows come from the tree instead of line
+ * containment (which was quadratic with many functions on one line, and wrong for same-line siblings).
+ * Every site carries its exact owner. A name declared both at file level and inside a callable is
+ * file-level everywhere except inside that callable, where the nested declaration shadows it.
+ */
+function emitWithNesting(
+  b: ResultBuilder, sites: readonly CallSite[], scope: Pick<CallScope, 'selfWords' | 'imported'>,
+  nesting: ReadonlyMap<string, ReadonlySet<string | null>>, names: ReadonlySet<string>, callers: readonly SymbolRecord[],
+): void {
+  const rel = b.rel;
+  const local = new Set<string>();
+  const nestedIn = new Map<string, Set<string>>(); // enclosing callable → simple names declared inside it
+  for (const s of b.symbols) {
+    if (s.kind !== 'function' && s.kind !== 'class') continue;
+    const parents = nesting.get(s.name);
+    if (!parents) { // kept from the heuristic extractor (a tree with syntax errors): treated as file-level
+      if (!s.name.includes('.')) local.add(s.name);
+      continue;
     }
+    for (const parent of parents) {
+      if (parent === null) {
+        if (!s.name.includes('.')) local.add(s.name);
+        continue;
+      }
+      const set = nestedIn.get(parent) ?? new Set<string>();
+      set.add(simple(s.name));
+      nestedIn.set(parent, set);
+    }
+  }
+  /** True when `name` is declared inside the caller or any callable enclosing it. */
+  const shadowedAt = (caller: string, name: string): boolean => {
+    const visited = new Set<string>();
+    const queue = [caller];
+    while (queue.length && visited.size < 256) {
+      const p = queue.pop()!;
+      if (visited.has(p)) continue;
+      visited.add(p);
+      if (nestedIn.get(p)?.has(name)) return true;
+      for (const up of nesting.get(p) ?? []) if (up !== null) queue.push(up);
+    }
+    return false;
+  };
+  const byName = new Map(callers.map((c) => [c.name, c]));
+  const seen = existingCalls(b);
+  for (const site of sites) {
+    const caller = site.owner ? byName.get(site.owner) : undefined;
+    if (!caller) continue;
+    let target: { ref: NodeRef; confidence: number } | null = null;
+    if (site.qualifier === undefined) {
+      if (!shadowedAt(caller.name, site.name)) {
+        if (local.has(site.name)) target = { ref: symbolRef(rel, site.name), confidence: CALL_CONF.local };
+        else {
+          const binding = scope.imported.get(site.name);
+          if (binding && binding.name !== '*' && binding.name !== 'default') target = { ref: symbolRef(binding.file, binding.name), confidence: CALL_CONF.imported };
+        }
+      }
+    } else if (scope.selfWords.has(site.qualifier)) {
+      const dot = caller.name.lastIndexOf('.');
+      const t = dot > 0 ? `${caller.name.slice(0, dot)}.${site.name}` : null;
+      if (t && names.has(t)) target = { ref: symbolRef(rel, t), confidence: CALL_CONF.local };
+    } else if (names.has(`${site.qualifier}.${site.name}`)) {
+      target = { ref: symbolRef(rel, `${site.qualifier}.${site.name}`), confidence: CALL_CONF.local };
+    } else {
+      const binding = scope.imported.get(site.qualifier);
+      if (binding?.name === '*') target = { ref: symbolRef(binding.file, site.name), confidence: CALL_CONF.imported };
+    }
+    if (!target) continue;
+    const src = symbolRef(rel, caller.name);
+    if (target.ref === src) continue;
+    const key = `${src}\0${target.ref}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    b.edge(src, 'CALLS', target.ref, site.line, target.confidence);
   }
 }
 

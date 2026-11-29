@@ -36,6 +36,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+        env:
+          # Syntax tests download the pinned Tree-sitter files once; in CI an unavailable download fails them.
+          KILAMU_REQUIRE_TREESITTER: '1'
 
   plugin:
     name: plugin validate

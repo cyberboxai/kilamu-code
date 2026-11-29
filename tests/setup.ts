@@ -7,3 +7,7 @@ import { join } from 'node:path';
 process.env.KILAMU_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'kilamu-cfg-'));
 delete process.env.KILAMU_DATA_DIR;
 delete process.env.KILAMU_PROJECT_DIR;
+
+// Tree-sitter downloads on first use (ADR-019). Tests stay offline and on the heuristic extractors unless a
+// test opts in with an explicit cache directory (tests/helpers/syntax.ts).
+process.env.KILAMU_TREESITTER = 'off';

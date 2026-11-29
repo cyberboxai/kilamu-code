@@ -11,7 +11,7 @@ Each decision is listed with its context, choice, rationale and consequences. Su
 ## ADR-002: Built-in `node:sqlite` instead of better-sqlite3
 - **Context.** Durable state and FTS5 search are required (§13, §9.2). Native addons need compilation, which breaks plugin installs that run from a git clone with no `npm install`.
 - **Decision.** Use Node's built-in `node:sqlite` (`DatabaseSync`). It has FTS5 compiled in and has been unflagged since Node 22.13.
-- **Rationale.** Zero runtime dependencies and nothing to compile.
+- **Rationale.** Zero runtime dependencies and nothing to compile. (Exception, ADR-019: Tree-sitter is downloaded on first use, pinned and optional.)
 - **Consequences.** The API is marked experimental and emits an ExperimentalWarning, which the launcher suppresses. This is tracked as risk R-02.
 
 ## ADR-003: Run TypeScript sources directly (no build step)
@@ -164,3 +164,22 @@ Each decision is listed with its context, choice, rationale and consequences. Su
 
   The remaining floor, about 0.5 s, is Node start-up plus type-stripping initialisation.
 
+## ADR-019: Tree-sitter parsers, downloaded on first use
+- **Context.** The heuristic extractors are line and regex scanners. The call-graph reviews (PR #12) kept finding their limits: regex literals and nested templates confusing the lexer, wrong ranges for arrows without semicolons, calls attributed by line. Plugin installs clone the repository and never run `npm install`, so an ordinary dependency would not reach users, and the grammars' npm packages also build native addons on install.
+- **Decision.** Kilamu uses Tree-sitter's WebAssembly build (`web-tree-sitter`) with prebuilt grammars for TypeScript, TSX, JavaScript and Python, and downloads them on first use. The founder chose this over vendoring the 4 MB of `.wasm` files in the repository.
+  - **Pinned.** `src/knowledge/treesitter/manifest.ts` pins each package version, its npm SHA-512 tarball integrity and the SHA-256 of every extracted file. Only listed files are extracted, and only regular files are read from the archive.
+  - **Fetched once.** The first indexing run (`kilamu index`, or `search`/`symbols`/`impact`/`context` on an empty index) in a project with TS/JS or Python files downloads about 5.7 MB from `registry.npmjs.org` into `<user config dir>/tree-sitter/r<REVISION>`, after a notice on stderr. Downloads are capped at each tarball's pinned size; a failure is not retried for 10 minutes. Later runs use the cache.
+  - **Loaded from verified bytes.** Each cached file is read once, checked against its SHA-256 in memory, and only those bytes run: the JS from a fresh private copy, the WASM runtime and grammars as buffers. The cache must be private (owned by the user, not group/other-writable, regular files only) or it is refused. A security review demonstrated the race this closes: with hashes checked on one read and code loaded from another, a process able to write the cache could swap a file in between.
+  - **Fallback.** Offline, on a failed check, or with `indexing.treeSitter` set to `"off"` (or `KILAMU_TREESITTER=off`), indexing uses the heuristic extractors, and `kilamu index` says why.
+  - **Scope.** The tree replaces only declarations (exact ranges) and call sites (with their exact caller). Imports, ORM mapping, routes and heritage still come from the heuristic extractors, so names and edges keep the same shape. The parser identity changes (`ts-js-tree-sitter`, `python-tree-sitter`), so turning it on or off re-indexes exactly the affected files, and coverage reports `structural-syntax`.
+- **Rejected.**
+  - **Vendoring the files in git.** Works offline at once, but adds about 4 MB of binaries to the repository.
+  - **npm dependencies.** Never installed by a plugin clone; the grammar packages also run native builds on install.
+  - **A full tree-based rewrite of the extractors.** More risk for little gain: imports, ORM and routes were already reviewed and tested.
+- **Consequences.**
+  - **This is an exception to "zero runtime dependencies" (ADR-002) and to "no network calls" (SECURITY.md).** It is one integrity-pinned download from one host, declared in `plugin.json` (`network.hosts`), and it can be turned off.
+  - The runtime (`web-tree-sitter.mjs`) and each grammar `.wasm` execute in the `kilamu` process with the user's privileges: Emscripten side modules can carry JavaScript the runtime evaluates, so grammars are trusted code, not sandboxed data. Pins guard against tampering after review, not against a malicious pinned release, so a change of pin is a reviewed code change.
+  - Naming follows the heuristic extractors with one deviation: constructors become `Class.constructor` symbols, so calls inside them have a caller. Python decorator calls belong to the decorated function, as in the heuristic; TypeScript decorators on their own line and class field initialisers have no caller, also as before.
+  - When the tree has syntax errors (Flow annotations in `.js`, say), heuristic declarations the tree lacks are kept; edges whose symbol the tree shows is not code (a class inside a template string) are dropped. A file the tree could not parse keeps the heuristic parser identity.
+  - Indexing is slower. A full `kilamu index --rebuild` of this repository (264 files, 188 of them TS/JS or Python) took 6.5–7.7 s with Tree-sitter against 2.4–3.3 s without, about 2.5× (MEASURED, 2026-11-29, two runs each). It only matters on the first index and for changed files.
+  - Go, Rust, JVM, C-family, C#, Ruby and PHP stay heuristic.

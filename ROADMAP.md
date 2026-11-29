@@ -3,10 +3,10 @@
 Priorities are ordered by expected impact on verified engineering output. Kilamu makes no cost-saving claim.
 
 ## 0.2 — Precision and measurement
-1. Tree-sitter (WASM) parsers for TS/JS and Python, replacing the heuristic extractors for call and reference edges. Confidence is reported per parser.
+1. Tree-sitter grammars for more languages (Go, Rust, Java/Kotlin), on the same download-on-first-use path.
 2. Live validation of the PostToolUse `updatedToolOutput` compression for Bash, then a decision on whether to enable it by default.
 
-Shipped from this list: the update-safe statusline shim. Dropped: further paid A/B benchmark runs (2026-11-29).
+Shipped from this list: Tree-sitter for TS/JS and Python (ADR-019), the update-safe statusline shim. Dropped: further paid A/B benchmark runs (2026-11-29).
 
 ## 0.3 — Orchestration depth
 1. Worktree isolation (`isolation: worktree`) for TEAM writers, with an explicit integration and merge step.

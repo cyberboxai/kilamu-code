@@ -21,8 +21,8 @@
 ## Parsers (0.1.0: heuristic; see `kilamu coverage`)
 | Family | Extracts | Confidence class |
 |---|---|---|
-| TS/JS/TSX/JSX | functions, classes, interfaces, types, exported consts, methods, imports/require (resolved to files), extends/implements, Express/Koa routes, TypeORM `@Entity` tables, columns and owning-side join columns (DefaultNamingStrategy), CALLS edges | structural-heuristic |
-| Python | def/class, bases, imports (resolved), FastAPI/Flask/Django routes, Django/SQLAlchemy columns, CALLS edges | structural-heuristic |
+| TS/JS/TSX/JSX | functions, classes, interfaces, types, exported consts, methods, imports/require (resolved to files), extends/implements, Express/Koa routes, TypeORM `@Entity` tables, columns and owning-side join columns (DefaultNamingStrategy), CALLS edges. With Tree-sitter: declarations and calls from the syntax tree | structural-syntax with Tree-sitter, else structural-heuristic |
+| Python | def/class, bases, imports (resolved), FastAPI/Flask/Django routes, Django/SQLAlchemy columns, CALLS edges. With Tree-sitter: declarations and calls from the syntax tree | structural-syntax with Tree-sitter, else structural-heuristic |
 | Go, Rust, Java/Kotlin, C/C++, C# | top-level types, functions, imports. Java/Kotlin also map JPA/Hibernate `@Entity` classes at ORM confidence. Names come from top-level `@Table`, `@Entity`, `@Column` and `@JoinColumn` arguments, or from the declaration, through Spring Boot's physical snake_case naming. Covered: fields declared directly in the class body (not in methods, nested classes or companion objects); Kotlin primary-constructor properties; owning `@ManyToOne`/`@OneToOne` join columns (`<field>_<target @Id>`); SINGLE_TABLE inheritance within a file. Skipped: `@Transient`, `@OneToMany`, `@ManyToMany`, `@Embedded`, static fields and computed Kotlin properties | structural-heuristic |
 | SQL | CREATE TABLE/columns, FOREIGN KEY/REFERENCES, ALTER TABLE ADD COLUMN (MIGRATES_TO), CREATE INDEX/VIEW | structural-heuristic |
 | Prisma (`*.prisma`) | models → tables (`@@map`), scalar fields → columns (`@map`, scalar lists included), `@relation(fields, references)` → foreign keys, enums; schema confidence (the Prisma schema *is* the DB schema) | structural-heuristic |
@@ -33,7 +33,14 @@
 | PHP | namespaced classes/interfaces/traits/enums (EXTENDS/IMPLEMENTS), methods, functions, `use` imports (module refs; PSR-4 paths not resolved), Laravel `Route::` endpoints (with group prefixes). Laravel migrations (`database/migrations/*.php`): `Schema::create`/`table`, column-type `$table->…` calls, `foreignId()->constrained()`, `foreign()->references()->on()`, drop/rename/change (MIGRATES_TO). Eloquent models (non-abstract, Illuminate bases): `$table` or the default pluralised snake_case, `$fillable`, returned `belongsTo` foreign keys. Doctrine PHP 8 attributes: `#[ORM\Table]`, `#[ORM\Column]`, owning `#[ORM\ManyToOne]`/`#[ORM\OneToOne]` + `#[ORM\JoinColumn]` (Doctrine number-aware underscore naming). ORM edges at ORM confidence | structural-heuristic |
 | Others | full-text only | text-only |
 
-Every heuristic edge has confidence < 1. **Kilamu does not claim semantic understanding.** Tree-sitter parsing is on the roadmap.
+Every edge has confidence < 1, Tree-sitter ones included: a syntax tree gives exact structure, but callees are still resolved by name, without types. **Kilamu does not claim semantic understanding.**
+
+### Tree-sitter (TS/JS and Python)
+With Tree-sitter available (ADR-019; downloaded on first `kilamu index`, pinned and integrity-checked), the TS/JS and Python extractors take declarations and call sites from the syntax tree:
+- **Declarations** keep the heuristic names (`fn`, `Class`, `Class.method`) with exact ranges. Constructors and typed top-level arrows are included.
+- **Call sites** come from the tree, so strings, comments, regex literals, nested templates and JSX text never produce one. Each site carries its exact caller, so one-line classes and functions attribute correctly.
+- **Everything else** (imports, ORM mapping, routes, heritage) still comes from the heuristic extractor.
+- Files are recorded with parser `ts-js-tree-sitter` or `python-tree-sitter` and coverage `structural-syntax`. Turning Tree-sitter off (`indexing.treeSitter: "off"` or `KILAMU_TREESITTER=off`) or running offline falls back to the heuristic parser, and the changed parser identity re-indexes the affected files.
 
 ### Call graph (TS/JS and Python)
 `symbol CALLS symbol` edges run from a function or method to each callee that resolves. Only resolved calls are emitted, so the graph under-reports rather than invents edges.
