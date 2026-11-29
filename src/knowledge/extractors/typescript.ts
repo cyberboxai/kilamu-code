@@ -3,6 +3,7 @@ import {
   CONF, ResultBuilder, blockEnd, braceDepths, fileRef, firstExisting, joinRel, lineAt, lineIndex, splitTopLevel, stripCLike, symbolRef, typeTarget,
   type ExtractContext, type ExtractResult, type ImportBinding,
 } from './common.ts';
+import { callEdges } from './calls.ts';
 
 /**
  * TypeScript / JavaScript (ts, tsx, js, jsx, mjs, cjs) regex extractor.
@@ -13,7 +14,7 @@ import {
  * name, column = property name, join column = `<relation>Id`) unless names are given.
  */
 export const PARSER_NAME = 'ts-js-regex';
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
 
 const ID = '[A-Za-z_$][\\w$]*';
 const FUNC_RE = new RegExp(`^(export\\s+)?(default\\s+)?(?:declare\\s+)?(?:async\\s+)?function\\s*\\*?\\s*(${ID})`);
@@ -189,9 +190,11 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     b.symbol(name, 'endpoint', ln, ln, (lines[ln - 1] ?? '').trim(), true);
     b.edge(fileRef(rel), 'DEFINES', `endpoint:${name}`, ln, CONF.endpoint);
   }
+  callEdges(b, skel, { selfWords: TS_SELF, imported: importedFrom });
   return b.result();
 }
 
+const TS_SELF = new Set(['this']);
 const COLUMN_DECORATORS = ['Column', 'PrimaryColumn', 'PrimaryGeneratedColumn', 'CreateDateColumn', 'UpdateDateColumn', 'DeleteDateColumn', 'VersionColumn', 'ObjectIdColumn'];
 /** First argument of a relation decorator: `() => User`, legacy `type => User`, or a string target `'User'`. */
 const RELATION_TARGET_RE = /^\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?['"`]?([\w.]+)/;

@@ -138,7 +138,7 @@ describe('impact (end-to-end on kg-customer-app)', () => {
   it('reports coverage and stats', () => {
     const cov = kg.coverage();
     expect(cov).toEqual(expect.arrayContaining([
-      { language: 'python', files: 9, parser: 'python-regex', parserVersion: 1, confidence: 'structural-heuristic' },
+      { language: 'python', files: 9, parser: 'python-regex', parserVersion: 2, confidence: 'structural-heuristic' },
       { language: 'sql', files: 1, parser: 'sql-regex', parserVersion: 1, confidence: 'structural-heuristic' },
     ]));
     const s = kg.stats();

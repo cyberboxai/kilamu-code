@@ -56,7 +56,7 @@ These have automated tests, and where noted, live or dogfood evidence.
 
 ### PARTIALLY IMPLEMENTED
 - **Duplicate-read tracking.** The API exists and is tested; no hook feeds it.
-- **Knowledge graph depth.** No call graph and no Tree-sitter. ORM and schema mapping covers Django, SQLAlchemy, Prisma, TypeORM, ActiveRecord, JPA/Hibernate, Eloquent (with Laravel migrations) and Doctrine (PHP 8 attributes). YAML, TOML and JSON cover top-level keys and dependencies only.
+- **Knowledge graph depth.** No Tree-sitter. The call graph covers TS/JS and Python only, and only calls that resolve locally or through a named or namespace import. ORM and schema mapping covers Django, SQLAlchemy, Prisma, TypeORM, ActiveRecord, JPA/Hibernate, Eloquent (with Laravel migrations) and Doctrine (PHP 8 attributes). YAML, TOML and JSON cover top-level keys and dependencies only.
 - **Tool intelligence.** Discovery covers project `.mcp.json` only, by name and transport. Recommendations come from keyword heuristics. A result cache API exists but is unused by commands.
 
 ### PLANNED

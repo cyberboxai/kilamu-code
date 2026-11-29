@@ -3,6 +3,7 @@ import type { SymbolRecord } from '../../core/types.ts';
 import {
   CONF, ResultBuilder, blankOut, fileRef, firstExisting, joinRel, splitTopLevel, symbolRef, typeTarget, type ExtractContext, type ExtractResult, type ImportBinding,
 } from './common.ts';
+import { blankQuotedStrings, callEdges } from './calls.ts';
 
 /**
  * Python regex/indentation extractor: def/class (bases → EXTENDS), imports,
@@ -11,7 +12,9 @@ import {
  * ORM edges are low confidence: table names follow defaults, not runtime config.
  */
 export const PARSER_NAME = 'python-regex';
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
+
+const PY_SELF = new Set(['self', 'cls']);
 
 const CLASS_RE = /^class\s+(\w+)\s*(?:\(([\s\S]*?)\))?\s*:/;
 const DEF_RE = /^(?:async\s+)?def\s+(\w+)\s*\(/;
@@ -248,6 +251,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       }
     }
   }
+  callEdges(b, code.split('\n').map(blankQuotedStrings), { selfWords: PY_SELF, imported: importedFrom });
   return b.result();
 }
 
