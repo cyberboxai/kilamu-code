@@ -93,7 +93,7 @@ export function userConfigDir(): string {
 /** True if `child` is `parent` or inside it (lexical check on resolved paths). */
 export function isInside(parent: string, child: string): boolean {
   const rel = relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /**
@@ -104,11 +104,24 @@ export function safeResolve(root: string, p: string): string {
   if (p.includes('\0')) throw new KilamuError('UNSAFE_PATH', 'Path contains NUL byte');
   const abs = resolve(root, p);
   if (!isInside(root, abs)) throw new KilamuError('UNSAFE_PATH', `Path escapes project root: ${p}`);
-  if (existsSync(abs)) {
-    const real = realpathSync(abs);
-    const realRoot = realpathSync(root);
-    if (!isInside(realRoot, real)) throw new KilamuError('UNSAFE_PATH', `Path resolves outside project root via symlink: ${p}`);
+  // Check the nearest path that exists (lstat: a dangling symlink exists), so a file not yet
+  // created under a symlinked directory, or a dangling symlink, cannot point a write outside.
+  let probe = abs;
+  let real: string;
+  let realRoot: string;
+  try {
+    while (!lstatSync(probe, { throwIfNoEntry: false })) {
+      const parent = dirname(probe);
+      if (parent === probe) break;
+      probe = parent;
+    }
+    real = realpathSync(probe);
+    realRoot = realpathSync(root);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    throw new KilamuError('UNSAFE_PATH', code === 'ENOENT' ? `Path goes through a dangling symlink: ${p}` : `Cannot verify path (${code ?? 'error'}): ${p}`);
   }
+  if (!isInside(realRoot, real)) throw new KilamuError('UNSAFE_PATH', `Path resolves outside project root via symlink: ${p}`);
   return abs;
 }
 

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -202,6 +202,18 @@ describe('export / import', () => {
     expect(readFileSync(join(p.rt.paths.memoryDir, 'pattern.md'), 'utf8')).toContain('_No entries._');
     if (POSIX_MODES) expect(statSync(join(p.rt.paths.memoryDir, 'technical.md')).mode & 0o777).toBe(0o600);
     expect(() => p.store.exportMarkdown('../outside')).toThrow(expect.objectContaining({ code: 'UNSAFE_PATH' }));
+  });
+
+  it('refuses to export through a symlinked directory that points outside the project', () => {
+    const outside = mkdtempSync(join(tmpdir(), 'kilamu-mem-out-'));
+    try {
+      symlinkSync(outside, join(p.root, 'out'), 'dir');
+      expect(() => p.store.exportMarkdown('out/sub')).toThrow(expect.objectContaining({ code: 'UNSAFE_PATH' }));
+      expect(() => p.store.exportMarkdown('out')).toThrow(expect.objectContaining({ code: 'UNSAFE_PATH' }));
+      expect(readdirSync(outside)).toEqual([]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it('round-trips through JSON into a fresh project', () => {

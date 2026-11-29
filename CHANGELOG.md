@@ -26,6 +26,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
 
 ### Fixed
+- **Path containment (security).** `safeResolve` now checks the nearest existing path, so a not-yet-created file under a symlinked directory that points outside the project is rejected, and so is a dangling symlink. Before, only paths that already existed were checked, so `kilamu memory export --dir` could write outside the project through a planted symlink.
 - **Start-up time (ADR-018).** Every `kilamu` process used to load nearly the whole CLI, taking about 1.3 s. Now:
   - hooks use a lighter `CoreApp`, and commands load on demand;
   - in a project without Kilamu, hooks finish without loading the hook modules;
