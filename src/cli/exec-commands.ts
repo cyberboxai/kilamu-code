@@ -8,7 +8,7 @@ import type { ExecutionRecord, PlanSpec, TaskRecord } from '../core/types.ts';
 import { assertArtifactId } from '../context/artifacts.ts';
 import { shouldStop } from '../cost/policy.ts';
 import { costReport, renderCostReport } from '../cost/report.ts';
-import { gitHead, uncommittedPaths } from '../execution/git.ts';
+import { gitHead, MAX_CHECKED_PATHS, uncommittedPaths } from '../execution/git.ts';
 import { reconcileExecution, startCheckpointData } from '../execution/recovery.ts';
 import type { ExecutionSummary } from '../execution/store.ts';
 import { buildBrief } from '../orchestrator/brief.ts';
@@ -91,8 +91,12 @@ export async function cmdPlan(app: App, argv: string[]): Promise<CommandResult> 
   app.events.emit('plan.created', { mode: ex.mode, tasks: prepared.plan.tasks.length, budget: prepared.budgetTokens }, { executionId: ex.id });
   // Plans come before work: owned files already changed usually mean the work was done first, so the chosen mode was never used.
   // Kilamu's own state (.kilamu/) is not project work.
-  const preexisting = (await uncommittedPaths(app.rt.paths.root, [...new Set(prepared.plan.tasks.flatMap((t) => t.files))])).filter((f) => !f.startsWith('.kilamu/'));
-  if (preexisting.length) app.events.emit('plan.preexisting_changes', { files: preexisting.slice(0, 50), count: preexisting.length }, { executionId: ex.id });
+  const ownedFiles = [...new Set(prepared.plan.tasks.flatMap((t) => t.files))];
+  const preexisting = (await uncommittedPaths(app.rt.paths.root, ownedFiles)).filter((f) => !f.startsWith('.kilamu/'));
+  if (preexisting.length) {
+    const cut = ownedFiles.length > MAX_CHECKED_PATHS ? { checkedPaths: MAX_CHECKED_PATHS, ownedPaths: ownedFiles.length } : {};
+    app.events.emit('plan.preexisting_changes', { files: preexisting.slice(0, 50), count: preexisting.length, ...cut }, { executionId: ex.id });
+  }
   const warn = (active ? `\nNote: execution ${active.id} is also ACTIVE.` : '')
     + (preexisting.length ? `\nNote: ${preexisting.length} owned file(s) already have uncommitted changes (${preexisting.slice(0, 5).join(', ')}${preexisting.length > 5 ? ', …' : ''}). If that is this objective's work, it was done before the plan, outside the ${ex.mode} mode; verification judges the files as they stand.` : '');
   return {

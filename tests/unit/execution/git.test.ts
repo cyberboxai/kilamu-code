@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -87,5 +87,64 @@ describe('uncommittedPaths', () => {
     writeFileSync(join(root, 'src', 'a.js'), 'z\n'); // same size: git must read the content, through the filter
     expect(await uncommittedPaths(root, ['src/a.js'])).toEqual(['src/a.js']);
     expect(existsSync(marker)).toBe(false);
+  });
+
+  describe.skipIf(process.platform === 'win32')('repository config cannot run a program (security review)', () => {
+    const marker = () => join(root, 'RAN');
+    /** Rewrite an owned file at the same size, so git must read its content (through any filter). */
+    const touchSameSize = (rel: string) => writeFileSync(join(root, rel), 'z\n');
+
+    it('a filter driver whose name contains "=" (which -c cannot express) skips the check', async () => {
+      writeFileSync(join(root, '.gitattributes'), '*.js filter=x=y\n');
+      git('config', 'filter.x=y.clean', `touch '${marker()}'; cat`);
+      touchSameSize('src/a.js');
+      expect(await uncommittedPaths(root, ['src/a.js'])).toEqual([]);
+      expect(existsSync(marker())).toBe(false);
+    });
+
+    it('a filter listing too long to read in full skips the check', async () => {
+      const keys = Array.from({ length: 20_000 }, (_, i) => `\tk${i} = v\n`).join('');
+      appendFileSync(join(root, '.git', 'config'), `[filter "d"]\n${keys}[filter "zz"]\n\tclean = touch '${marker()}'; cat\n`);
+      writeFileSync(join(root, '.gitattributes'), '*.js filter=zz\n');
+      touchSameSize('src/a.js');
+      expect(await uncommittedPaths(root, ['src/a.js'])).toEqual([]);
+      expect(existsSync(marker())).toBe(false);
+    });
+
+    it('does not recurse into a submodule (whose own config could set a filter)', async () => {
+      const lib = mkdtempSync(join(tmpdir(), 'kilamu-sub-'));
+      try {
+        spawnSync('git', ['init', '-q'], { cwd: lib });
+        writeFileSync(join(lib, 'l.js'), 'l\n');
+        spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'add', '-A'], { cwd: lib });
+        spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'l'], { cwd: lib });
+        git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', lib, 'lib');
+        git('commit', '-qm', 'sub');
+        spawnSync('git', ['config', 'filter.sf.clean', `touch '${marker()}'; cat`], { cwd: join(root, 'lib') });
+        writeFileSync(join(root, 'lib', '.gitattributes'), '*.js filter=sf\n');
+        touchSameSize('lib/l.js');
+        writeFileSync(join(root, 'src', 'a.js'), 'changed\n');
+        expect(await uncommittedPaths(root, ['.'])).toEqual(['src/a.js']);
+        expect(existsSync(marker())).toBe(false);
+      } finally {
+        rmSync(lib, { recursive: true, force: true });
+      }
+    });
+
+    it('fetches nothing in a partial clone (the transport is repository-configured)', async () => {
+      git('config', 'core.repositoryformatversion', '1');
+      git('config', 'extensions.partialClone', 'origin');
+      git('config', 'remote.origin.url', 'ssh://example.invalid/r.git');
+      git('config', 'remote.origin.promisor', 'true');
+      git('config', 'core.sshCommand', `touch '${marker()}'; false`);
+      // Drop the loose tree object of src/: status needs it and would lazy-fetch it from the promisor.
+      const tree = git('rev-parse', 'HEAD:src').stdout.trim();
+      unlinkSync(join(root, '.git', 'objects', tree.slice(0, 2), tree.slice(2)));
+      expect(readdirSync(join(root, '.git', 'objects', tree.slice(0, 2))).includes(tree.slice(2))).toBe(false);
+      unlinkSync(join(root, '.git', 'index')); // without the index's cached trees, status must read HEAD's tree
+      writeFileSync(join(root, 'src', 'a.js'), 'changed\n');
+      await uncommittedPaths(root, ['src/a.js']);
+      expect(existsSync(marker())).toBe(false);
+    });
   });
 });
