@@ -15,7 +15,7 @@ Priorities are ordered by expected verified-output-per-token impact.
 4. Per-task budget enforcement from SubagentStop timing where the platform exposes it.
 
 ## 0.4 — Knowledge
-1. ORM mappers for Prisma, TypeORM, ActiveRecord and Hibernate. API contract ingestion (OpenAPI/GraphQL). Infrastructure graphs (Terraform, Kubernetes).
+1. API contract ingestion (OpenAPI/GraphQL) and infrastructure graphs (Terraform, Kubernetes). ORM mapping for Prisma, TypeORM, ActiveRecord, JPA/Hibernate, Eloquent and Doctrine has shipped. API contract ingestion (OpenAPI/GraphQL). Infrastructure graphs (Terraform, Kubernetes).
 2. Optional semantic retrieval, only where it is measured to beat deterministic retrieval.
 3. Memory: automatic proposals of execution memories from verified runs, with human confirmation.
 

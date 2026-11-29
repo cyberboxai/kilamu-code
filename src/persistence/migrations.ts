@@ -258,6 +258,15 @@ CREATE TABLE session_ends (
 );
 `,
   },
+  {
+    version: 3,
+    name: 'read-tracking',
+    // Opt-in Read hook (ADR-017): count re-reads whose content hash is unchanged, so duplicate
+    // reads are MEASURED before any hook changes what the model sees.
+    sql: `
+ALTER TABLE file_reads ADD COLUMN unchanged_repeats INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

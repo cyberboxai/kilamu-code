@@ -22,7 +22,7 @@ const RULES: Array<{ layer: Layer; test: (p: string, lang: string) => boolean }>
   { layer: 'docs', test: (p, lang) => DOC_LANGS.has(lang) || /(?:^|\/)docs?\//.test(p) },
   {
     layer: 'database',
-    test: (p, lang) => lang === 'sql' || /(?:^|\/)(?:migrations?|migrate|alembic|flyway|liquibase|db|database|schema)\//.test(p) || /(?:^|\/)schema\.(?:prisma|rb)$/.test(p),
+    test: (p, lang) => lang === 'sql' || lang === 'prisma' || /(?:^|\/)(?:migrations?|migrate|alembic|flyway|liquibase|db|database|schema)\//.test(p) || /(?:^|\/)schema\.(?:prisma|rb)$/.test(p),
   },
   { layer: 'model', test: (p) => seg('models?|entities|entity|orm|domain/model').test(p) || /\.(?:model|entity)\.\w+$/.test(p) },
   { layer: 'repository', test: (p) => seg('repositor(?:y|ies)|repos?|daos?|stores?|persistence|data[-_]?access').test(p) || /(?:repository|repo|dao|store)\.\w+$/i.test(p) },

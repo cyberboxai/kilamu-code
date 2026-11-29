@@ -14,10 +14,31 @@
 - Live headless validation covered plugin load, SessionStart orientation injection, and `kilamu` on the Bash PATH. Full skill-driven orchestration by a model (the orchestrate skill end-to-end) was exercised through the CLI, not through an autonomous model run.
 
 ## Functional limitations
+- **Process start-up** is still about 0.55 s for a hook in a project without Kilamu, and about 0.86 s with it (MEASURED, ADR-018). That is Node start-up (about 170 ms) plus type-stripping initialisation (about 200 ms) plus the modules a hook needs. Only a build step could remove the type-stripping cost, which ADR-001 rules out.
 - **Heuristic parsing.** Extractors are regex and line scanners (no Tree-sitter), and every edge has confidence < 1. Call edges are not extracted. Kotlin bases are always EXTENDS, and C# interfaces are recognised only by the `I` prefix convention. The JS lexer ignores regex literals. YAML, TOML and JSON extraction covers top-level keys and dependency lists only.
+- **ORM and schema mapping limits.**
+  - **Customised naming.** TypeORM naming strategies, Rails custom inflections and Prisma `@@map` set at runtime are invisible.
+  - **JPA naming** assumes Spring Boot's default *physical* naming, snake_case for implicit and explicit names alike (`@Table(name = "ShopOrders")` → `shop_orders`). Plain Hibernate keeps names as written, so CamelCase names can differ there.
+  - **JPA coverage gaps.**
+    - Not read: `orm.xml`; `@MappedSuperclass` fields; `@Access(PROPERTY)` getter mappings; a second and further `@JoinColumns` entries.
+    - Same-file only: inheritance (SINGLE_TABLE maps a subclass to its root entity's table) and a target's `@Table` or `@Id`.
+    - Assumed for targets in other files: a table named after the class and a primary key `id`.
+  - **PHP.**
+    - Doctrine docblock annotations (`@ORM\Entity`) and XML/YAML mappings are not read; only PHP 8 attributes are.
+    - Eloquent columns come only from `$fillable` and `belongsTo`. Laravel migrations are the real schema source.
+    - PSR-4 imports are module references, not resolved files.
+    - Eloquent is recognised only for a base that resolves to `Illuminate\…` (or a bare `Model`/`Authenticatable`/`Pivot` with no import). A model extending another app model (`class Admin extends User`) is not mapped; abstract bases are skipped.
+    - Doctrine: `#[ORM\MappedSuperclass]` columns are not inherited; a one-line entity body yields its first member only.
+    - Route prefixes are read from `Route::prefix()->group()` and `Route::group(['prefix' => …])` closures only, not from route files registered with a prefix in a service provider.
+  - **TypeORM embedded entities.** `@Column(() => Address)` produces no columns; TypeORM creates prefixed ones.
+  - **Dropped columns persist.** A column dropped by a Rails migration stays in the column set used for linking: migrations are read additively, and only `db/schema.rb` reflects the current schema.
+  - **Prisma multi-file schemas.**
+    - A field typed with an enum from another file is treated as a relation and not recorded as a column.
+    - A relation to a model in another file assumes that model's default table name. Its `@@map` is not visible, so the edge is kept at ORM confidence.
 - **Impact tracing** depends on those heuristics. SQL embedded in strings (for example in TypeScript template literals) is found only through full-text evidence at confidence 0.2.
 - **Directory ownership** requires a trailing `/` (`src/auth/`). `src/auth` without the slash does not overlap `src/auth/x.ts`.
-- **Duplicate-read tracking** (`ReadTracker`) exists as an API, but no hook feeds it yet.
+- **Process start-up.** Every `kilamu` process (hooks and CLI) takes about 1–1.4 s to start (MEASURED on this machine): about 170 ms of Node start-up, about 200 ms of type-stripping initialisation, and loading most modules, because `App` imports every module statically. That includes the SessionStart hook at every session start.
+- **Duplicate-read tracking** is measurement only (opt-in, `context.trackReads`). It costs about 0.8 s per Read while enabled (MEASURED; slim entry point), so enable it for measurement sessions only. Nothing tells the model a file is unchanged yet (ADR-017). A repeat after compaction counts like any other repeat. The live hook payload was not observed: `offset` and `limit` are assumed from the Read tool's input schema, because the hook docs do not list them.
 - **Memory status reason.** There is no dedicated `statusReason` field. Why an item became STALE or INVALIDATED is appended to `invalidationConditions`.
 - **Context packs** rank candidates heuristically. Pack sufficiency is not measured automatically (see COST_ENGINE.md).
 - **Compression format detection** is first-match. A combined log, such as npm wrapping tsc, reports only the first format.

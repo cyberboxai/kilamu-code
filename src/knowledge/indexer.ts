@@ -11,6 +11,8 @@ import { chunkPages, chunkText, type Chunk } from './chunker.ts';
 import { clip, lineAt, lineIndex } from './extractors/common.ts';
 import { EXTRACTORS, NO_PARSER, PDF_PARSER, TEXT_PARSER, type ExtractContext } from './extractors/index.ts';
 import { CODE_LANGUAGES, detectLanguage, type Language } from './languages.ts';
+import { RAILS_MIGRATION_RE, RAILS_SCHEMA_RE } from './extractors/ruby.ts';
+import { LARAVEL_MIGRATION_RE } from './extractors/php.ts';
 import { listProjectFiles, type WalkedFile } from './walker.ts';
 
 /**
@@ -39,6 +41,22 @@ export interface IndexOptions {
 
 /** Confidence that marks cross-layer identifier → SQL column edges (and only those). */
 export const LINK_CONFIDENCE = 0.35;
+
+/**
+ * Files that define database columns (SQL DDL, Prisma schemas, Rails schema snapshots and migrations,
+ * including Rails 8 multi-database `db/<name>_schema.rb` / `db/<name>_migrate/`). They are indexed
+ * before code so cross-layer linking sees every column in the same run.
+ */
+export function definesSchema(rel: string): boolean {
+  const lang = detectLanguage(rel);
+  return lang === 'sql' || lang === 'prisma' || RAILS_SCHEMA_RE.test(rel) || RAILS_MIGRATION_RE.test(rel) || LARAVEL_MIGRATION_RE.test(rel);
+}
+
+/**
+ * Schema snapshots only declare the current columns, so linking them by identifier adds nothing.
+ * Migrations are still linked (after every column is known): a `remove_column` belongs in that column's impact.
+ */
+const isSchemaSnapshot = (rel: string): boolean => RAILS_SCHEMA_RE.test(rel);
 const LINK_MIN_LENGTH = 4;
 const LINK_MAX_PER_FILE = 200;
 /** Column names too generic to link by bare identifier match. */
@@ -154,15 +172,16 @@ export class Indexer {
     const known = new Set(walk.files.map((f) => f.rel));
     const ctx: ExtractContext = { fileExists: (rel) => known.has(rel) };
 
-    // Removals first and SQL first: the column set is final before any code file is linked.
+    // Removals first and schema sources first: the column set is final before any code file is linked.
     const current = new Set(files.map((f) => f.rel));
     const gone = [...stored.keys()].filter((rel) => inScope(rel) && !current.has(rel));
     this.removePaths(gone);
     stats.removed = gone.length;
-    const ordered = [...files.filter((f) => detectLanguage(f.rel) === 'sql'), ...files.filter((f) => detectLanguage(f.rel) !== 'sql')];
+    const ordered = [...files.filter((f) => definesSchema(f.rel)), ...files.filter((f) => !definesSchema(f.rel))];
 
     const pending: FileWrite[] = [];
     const linked = new Set<string>();
+    const deferred: string[] = [];
     let columns: ColumnIndex | null = null;
     for (const f of ordered) {
       const language = detectLanguage(f.rel);
@@ -176,7 +195,13 @@ export class Indexer {
       if (write.row.status === 'INDEXED') stats.indexed++;
       else if (write.row.status === 'ERROR') stats.errors++;
       else stats.skipped++;
-      if (write.text !== undefined && write.row.status === 'INDEXED' && CODE_LANGUAGES.has(language)) {
+      // Schema sources are not linked while the schema phase runs: building the column index then would
+      // freeze it before the remaining schema files (e.g. a Prisma schema after db/schema.rb) are written.
+      // Migrations are linked after the loop instead; snapshots never.
+      const linkable = write.text !== undefined && write.row.status === 'INDEXED' && CODE_LANGUAGES.has(language);
+      if (linkable && definesSchema(f.rel)) {
+        if (!isSchemaSnapshot(f.rel)) deferred.push(f.rel);
+      } else if (linkable && write.text !== undefined) {
         if (!columns) {
           this.flush(pending.splice(0));
           columns = this.columnIndex();
@@ -189,6 +214,10 @@ export class Indexer {
       if (pending.length >= FLUSH_EVERY) this.flush(pending.splice(0));
     }
     this.flush(pending.splice(0));
+    if (deferred.length) {
+      this.linkPaths(deferred, this.columnIndex());
+      for (const rel of deferred) linked.add(rel);
+    }
     if (this.columnSignature() !== columnsBefore) this.relinkUnchanged(linked);
 
     stats.durationMs = Date.now() - started;
@@ -327,10 +356,14 @@ export class Indexer {
    * files that were not reprocessed (their text is re-read from disk).
    */
   private relinkUnchanged(alreadyLinked: Set<string>): void {
-    const columns = this.columnIndex();
     const langs = [...CODE_LANGUAGES];
     const targets = (this.db.prepare(`SELECT path FROM files WHERE status = 'INDEXED' AND language IN (${langs.map(() => '?').join(',')}) ORDER BY path`)
-      .all(...langs) as Array<{ path: string }>).map((r) => r.path).filter((p) => !alreadyLinked.has(p));
+      .all(...langs) as Array<{ path: string }>).map((r) => r.path).filter((p) => !alreadyLinked.has(p) && !isSchemaSnapshot(p));
+    this.linkPaths(targets, this.columnIndex());
+  }
+
+  /** Replace the link edges of `targets` (text re-read from disk) using `columns`. */
+  private linkPaths(targets: string[], columns: ColumnIndex): void {
     for (let i = 0; i < targets.length; i += FLUSH_EVERY) {
       const batch = targets.slice(i, i + FLUSH_EVERY);
       const edges = batch.flatMap((rel) => {

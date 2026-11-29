@@ -171,3 +171,30 @@ describe('PDF indexing', () => {
     expect(second.indexed + second.errors).toBe(1);
   });
 });
+
+describe('cross-layer linking against non-SQL schema sources', () => {
+  it('links code to Prisma and Rails schema columns even when the code file is indexed first', async () => {
+    const { rt: r, indexer } = setup({
+      'app/billing.ts': 'export const charge = (row: { account_id: number; ledger_ref: string }) => row.account_id;\n',
+      'prisma/schema.prisma': 'model Customer {\n  id        Int @id\n  accountId Int @map("account_id")\n  @@map("customers")\n}\n',
+      'db/schema.rb': 'ActiveRecord::Schema.define do\n  create_table "ledgers" do |t|\n    t.string "ledger_ref"\n  end\nend\n',
+    });
+    await indexer.index();
+    const links = r.db.prepare('SELECT dst FROM edges WHERE src = ? AND confidence = ? ORDER BY dst').all('file:app/billing.ts', LINK_CONFIDENCE) as Array<{ dst: string }>;
+    expect(links.map((l) => l.dst)).toEqual(['column:customers.account_id', 'column:ledgers.ledger_ref']);
+  });
+});
+
+describe('linking of Rails schema sources', () => {
+  it('never links the db/schema.rb snapshot, but links migrations once every column is known', async () => {
+    const { p, rt: r, indexer } = setup({
+      'db/schema.rb': 'ActiveRecord::Schema.define do\n  create_table "ledgers" do |t|\n    t.string "ledger_ref"\n  end\nend\n',
+      'app/use.rb': 'def post(x) = x.ledger_ref\n',
+    });
+    await indexer.index();
+    p.write('db/migrate/001_add.rb', 'class Add < ActiveRecord::Migration[7.1]\n  def change\n    add_column :ledgers, :ledger_amount, :integer\n  end\nend\n');
+    await indexer.index();
+    const linkSources = (r.db.prepare('SELECT DISTINCT src FROM edges WHERE confidence = ? ORDER BY src').all(LINK_CONFIDENCE) as Array<{ src: string }>).map((x) => x.src);
+    expect(linkSources).toEqual(['file:app/use.rb', 'file:db/migrate/001_add.rb']);
+  });
+});
