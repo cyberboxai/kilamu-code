@@ -52,7 +52,7 @@ These have automated tests, and where noted, live or dogfood evidence.
 - **Per-session task attribution through `CLAUDE_ENV_FILE`.** Implemented and safe when absent (tasks stay unattributed and ownership is never guessed). The live export was not observed: the live check was not run in this environment.
 - **PostToolUse automatic compression of Bash output.** Opt-in and off by default. Unit-level only; `updatedToolOutput` not exercised live.
 - **Statusline in a live interactive session.** Tested with real payload shapes, not installed in a live UI.
-- **Windows/WSL.** Untested. Linux and macOS run in CI.
+- **Windows.** CI runs the full test suite on Windows × Node 22. No live Claude Code session on Windows yet. `.cmd` tools other than npm/npx cannot be verification commands; see KNOWN_ISSUES.md.
 
 ### PARTIALLY IMPLEMENTED
 - **Duplicate-read tracking.** The API exists and is tested; no hook feeds it.
@@ -64,7 +64,6 @@ These have automated tests, and where noted, live or dogfood evidence.
 - Tree-sitter parsers.
 - Worktree isolation for TEAM writers.
 - Re-planning of active executions.
-- CI on Windows/WSL.
 
 ### BLOCKED (platform)
 - Per-agent token or cost attribution: not exposed by Claude Code.

@@ -29,5 +29,6 @@
 - **Artifact evidence.** The `artifact` criterion passes once the task has submitted any artifact. It proves an output was recorded, not that the output is correct. Memory validation requires a VERIFIED verification run.
 
 ## Environment
-- Node ≥ 22.18 is required. Linux is tested. macOS is expected to work but is untested. Windows needs WSL.
+- Node ≥ 22.18 is required. CI runs on Linux, macOS and Windows. No live Claude Code session has been tried on Windows.
+- **Windows.** Hooks and the launcher need Git Bash, which Claude Code uses on Windows. Verification commands must be `.exe` programs or `npm`/`npx`: other `.cmd`/`.bat` tools (pnpm, yarn, `node_modules/.bin` shims) cannot run without a shell, and Kilamu never uses one. The owner-only modes (0600/0700) on the database, artifacts and memory files are not applied, so those files get the folder's ACLs.
 - On rotational disks under load, first-time indexing of thousands of files is dominated by fsync (about 17 s for 2,000 files in one measurement).

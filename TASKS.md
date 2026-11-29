@@ -48,7 +48,8 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Security review, with HIGH and MEDIUM findings fixed and regression-tested
 - ✅ Architecture and code reviews, with must-fix items fixed and regression-tested
 - ✅ CI on Linux and macOS × Node 22 and 24 (`.github/workflows/ci.yml`)
-- ⏳ CI on Windows/WSL
+- ✅ CI on Windows (Node 22): npm/npx run through node with no shell; POSIX-mode checks skipped there
+- ⏳ Live Claude Code session on Windows
 - ✅ Plugin icon (`.claude-plugin/icon.png`)
 - ✅ Update-safe statusline shim (R-07)
 
