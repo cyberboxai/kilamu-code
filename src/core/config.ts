@@ -27,6 +27,8 @@ export interface KilamuConfig {
     /** Compress large Bash outputs through the PostToolUse hook (opt-in). */
     compressToolOutput: boolean;
     compressThresholdChars: number;
+    /** Record Read tool calls per session through the PostToolUse hook (opt-in, record only; ADR-017). */
+    trackReads: boolean;
   };
   models: Record<TaskClass, ModelAlias>;
   verification: {
@@ -39,6 +41,13 @@ export interface KilamuConfig {
   memory: {
     /** Minimum confidence required to promote to a reusable pattern. */
     promotionConfidence: number;
+  };
+  hints: {
+    /**
+     * At session start with no ACTIVE execution, tell the model when to use Kilamu's skills
+     * (about 120 tokens, ESTIMATED as chars/4). Without it the model never chose a Kilamu skill in the A/B benchmark.
+     */
+    sessionStart: boolean;
   };
 }
 
@@ -56,6 +65,7 @@ export const DEFAULT_CONFIG: KilamuConfig = {
     maxFileBytes: 1_000_000,
     compressToolOutput: false,
     compressThresholdChars: 20_000,
+    trackReads: false,
   },
   models: {
     classification: 'haiku',
@@ -77,6 +87,9 @@ export const DEFAULT_CONFIG: KilamuConfig = {
   },
   memory: {
     promotionConfidence: 0.8,
+  },
+  hints: {
+    sessionStart: true,
   },
 };
 

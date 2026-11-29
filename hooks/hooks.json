@@ -44,6 +44,16 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/track-read.sh\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SessionEnd": [

@@ -1,13 +1,11 @@
 import { appendFileSync } from 'node:fs';
-import { App } from '../app.ts';
+import { CoreApp } from '../core-app.ts';
 import { Logger } from '../core/log.ts';
 import { projectPaths } from '../core/paths.ts';
-import { isInitialized } from '../core/trust.ts';
 import { fenceUntrusted } from '../core/redact.ts';
-import { compressAndStore, renderSummary } from '../context/compress.ts';
 import { compactionInstructions, orientation, reconcileExecution, type ReconcileReport } from '../execution/recovery.ts';
 import { readStdin } from './args.ts';
-import { recordPluginRoot } from './statusline.ts';
+import { hookPrelude, parsePayload, projectRoot, type HookOutcome, type Payload } from './hook-gate.ts';
 
 /**
  * Claude Code hook handlers. Contract:
@@ -18,17 +16,7 @@ import { recordPluginRoot } from './statusline.ts';
  *  - Internal failures exit 0 (logged) so Kilamu can never break a session;
  *    only the TaskCompleted verification gate uses exit 2 deliberately.
  */
-export interface HookOutcome {
-  stdout?: string;
-  stderr?: string;
-  exitCode: number;
-}
-
-type Payload = Record<string, unknown>;
-
-function projectRoot(p: Payload): string {
-  return process.env.CLAUDE_PROJECT_DIR ?? (typeof p.cwd === 'string' ? p.cwd : process.cwd());
-}
+export type { HookOutcome } from './hook-gate.ts';
 
 function s(v: unknown): string | null {
   return typeof v === 'string' && v.length ? v : null;
@@ -52,7 +40,23 @@ function exportSessionEnv(sid: string): void {
   }
 }
 
-export async function sessionStart(app: App, p: Payload): Promise<HookOutcome> {
+/**
+ * Injected at session start when no execution is ACTIVE (config `hints.sessionStart`).
+ * In the 70-trial A/B benchmark the model never invoked a Kilamu skill on its own (0/35),
+ * so the always-on layer was pure overhead; this names the skills and when NOT to use them.
+ */
+export const ENGAGEMENT_HINT =
+  '[Kilamu Code] Kilamu is set up in this project. Before starting work with two or more distinct deliverables, ' +
+  'cross-module changes or a migration, invoke the `kilamu-code:orchestrate` skill: it plans tasks, picks single/subagent/team ' +
+  'execution and only reports work done after `kilamu verify`. For a failing test or error, use `kilamu-code:investigate`; ' +
+  'for "what is affected if X changes", use `kilamu-code:understand-codebase`. Skip Kilamu for small single-file edits.';
+
+const additionalContext = (text: string): HookOutcome => ({
+  stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }),
+  exitCode: 0,
+});
+
+export async function sessionStart(app: CoreApp, p: Payload): Promise<HookOutcome> {
   const sid = s(p.session_id);
   if (sid) {
     app.setSessionId(sid);
@@ -61,7 +65,11 @@ export async function sessionStart(app: App, p: Payload): Promise<HookOutcome> {
   }
   const source = s(p.source) ?? 'startup';
   const active = app.executions.listExecutions({ status: 'ACTIVE', limit: 10 });
-  if (!active.length) return { exitCode: 0 };
+  if (!active.length) {
+    if (!app.rt.config.hints.sessionStart) return { exitCode: 0 };
+    app.events.emit('hook.session_start', { source, hint: true }, {});
+    return additionalContext(ENGAGEMENT_HINT);
+  }
   // New process (startup/resume): agents from the previous process are gone → reconcile.
   // compact/clear/fork keep the process; only re-orient.
   let recon: ReconcileReport | null = null;
@@ -79,10 +87,10 @@ export async function sessionStart(app: App, p: Payload): Promise<HookOutcome> {
   let text = orientation(app.executions.summary(active[0]!.id), recon);
   if (active.length > 1) text += `\n(${active.length - 1} other ACTIVE execution(s): kilamu execution list)`;
   app.events.emit('hook.session_start', { source, reconciled: recon?.reconciled.length ?? 0 }, { executionId: active[0]!.id });
-  return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }), exitCode: 0 };
+  return additionalContext(text);
 }
 
-export function preCompact(app: App, p: Payload): HookOutcome {
+export function preCompact(app: CoreApp, p: Payload): HookOutcome {
   const ex = app.executions.activeExecution();
   if (!ex) return { exitCode: 0 };
   const summary = app.executions.summary(ex.id);
@@ -95,13 +103,13 @@ export function preCompact(app: App, p: Payload): HookOutcome {
 }
 
 /** Record that a session ended so the next SessionStart may reconcile its orphaned tasks. */
-export function sessionEnd(app: App, p: Payload): HookOutcome {
+export function sessionEnd(app: CoreApp, p: Payload): HookOutcome {
   const sid = s(p.session_id);
   if (sid && /^[A-Za-z0-9_-]{1,128}$/.test(sid)) app.executions.markSessionEnded(sid, s(p.reason));
   return { exitCode: 0 };
 }
 
-export function taskCompleted(app: App, p: Payload): HookOutcome {
+export function taskCompleted(app: CoreApp, p: Payload): HookOutcome {
   const subject = s(p.task_subject) ?? '';
   const m = TASK_SUBJECT_TAG.exec(subject);
   if (!m) return { exitCode: 0 }; // not a Kilamu-tracked task
@@ -125,7 +133,7 @@ export function taskCompleted(app: App, p: Payload): HookOutcome {
   };
 }
 
-export function postToolUse(app: App, p: Payload): HookOutcome {
+export async function postToolUse(app: CoreApp, p: Payload): Promise<HookOutcome> {
   const cfg = app.rt.config.context;
   if (!cfg.compressToolOutput || p.tool_name !== 'Bash') return { exitCode: 0 };
   const resp = (typeof p.tool_response === 'object' && p.tool_response !== null ? p.tool_response : {}) as Record<string, unknown>;
@@ -133,12 +141,14 @@ export function postToolUse(app: App, p: Payload): HookOutcome {
   if (out.length < cfg.compressThresholdChars) return { exitCode: 0 };
   const input = (typeof p.tool_input === 'object' && p.tool_input !== null ? p.tool_input : {}) as Record<string, unknown>;
   const command = s(input.command) ?? 'bash';
-  const summary = compressAndStore(app.artifacts, out, { source: command.slice(0, 200), command: command.slice(0, 200), kind: 'command-output' });
+  // Loaded on demand: compression is opt-in, and every other hook should not pay for these modules.
+  const [{ compressAndStore, renderSummary }, { ArtifactStore }] = await Promise.all([import('../context/compress.ts'), import('../context/artifacts.ts')]);
+  const summary = compressAndStore(new ArtifactStore(app.rt), out, { source: command.slice(0, 200), command: command.slice(0, 200), kind: 'command-output' });
   const text = `${fenceUntrusted(`compressed output of ${command.slice(0, 80)}`, renderSummary(summary))}\n[Kilamu compressed ${out.length} chars of output; full text: kilamu artifact show ${summary.artifactId}]`;
   return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: text } }), exitCode: 0 };
 }
 
-const HANDLERS: Record<string, (app: App, p: Payload) => HookOutcome | Promise<HookOutcome>> = {
+const HANDLERS: Record<string, (app: CoreApp, p: Payload) => HookOutcome | Promise<HookOutcome>> = {
   'session-start': sessionStart,
   'pre-compact': preCompact,
   'task-completed': taskCompleted,
@@ -146,27 +156,30 @@ const HANDLERS: Record<string, (app: App, p: Payload) => HookOutcome | Promise<H
   'session-end': sessionEnd,
 };
 
-/** Entry for `kilamu hook <event>`; reads the hook JSON from stdin. */
-export async function runHook(event: string, rawInput?: string): Promise<HookOutcome> {
-  const handler = HANDLERS[event];
+/** Event names with a handler; must equal `HOOK_EVENTS` in hook-gate.ts (asserted by a test). */
+export const HANDLED_EVENTS: readonly string[] = Object.keys(HANDLERS);
+
+/**
+ * Entry for `kilamu hook <event>`; reads the hook JSON from stdin unless given. `preludeDone` means
+ * the caller (cli.ts) already ran `hookPrelude` and it said the full handler must run.
+ */
+export async function runHook(event: string, rawInput?: string, opts: { preludeDone?: boolean } = {}): Promise<HookOutcome> {
+  const handler = Object.hasOwn(HANDLERS, event) ? HANDLERS[event] : undefined;
   if (!handler) return { stderr: `kilamu: unknown hook event ${event}`, exitCode: 1 };
-  let payload: Payload = {};
+  let parsed: Payload | null;
   try {
-    const raw = rawInput ?? (await readStdin(4 * 1024 * 1024));
-    const parsed = raw.trim() ? (JSON.parse(raw) as unknown) : {};
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) payload = parsed as Payload;
+    parsed = parsePayload(rawInput ?? (await readStdin(4 * 1024 * 1024)));
   } catch {
     return { exitCode: 0 };
   }
-  // Keep the update-safe statusline shim pointed at the installed plugin version
-  // (user-scope pointer; written only when it changes; runs in every project).
-  if (event === 'session-start' && process.env.CLAUDE_PLUGIN_ROOT) recordPluginRoot(process.env.CLAUDE_PLUGIN_ROOT);
+  const early = opts.preludeDone ? null : hookPrelude(event, parsed);
+  if (early || !parsed) return early ?? { exitCode: 0 };
+  const payload = parsed;
   const root = projectRoot(payload);
   const paths = projectPaths(root);
-  if (!isInitialized(paths)) return { exitCode: 0 };
-  let app: App | null = null;
+  let app: CoreApp | null = null;
   try {
-    app = App.open(root);
+    app = CoreApp.open(root);
     return await handler(app, payload);
   } catch (e) {
     new Logger(paths.logsDir, 'hook').error('hook.failed', { event, error: (e as Error).message.slice(0, 300) });

@@ -51,9 +51,9 @@ describe('ReadTracker', () => {
     t.recordRead('s1', 'a', 'x');
     t.recordRead('s1', 'b', 'y');
     t.recordRead('s2', 'a', 'x');
-    expect(t.stats('s1')).toEqual({ files: 2, totalReads: 4, duplicateReads: 2 });
-    expect(t.stats('s2')).toEqual({ files: 1, totalReads: 1, duplicateReads: 0 });
-    expect(t.stats('none')).toEqual({ files: 0, totalReads: 0, duplicateReads: 0 });
+    expect(t.stats('s1')).toEqual({ files: 2, totalReads: 4, duplicateReads: 2, unchangedRepeats: 2 });
+    expect(t.stats('s2')).toEqual({ files: 1, totalReads: 1, duplicateReads: 0, unchangedRepeats: 0 });
+    expect(t.stats('none')).toEqual({ files: 0, totalReads: 0, duplicateReads: 0, unchangedRepeats: 0 });
     expect(t.check('s2', 'b', 'y').seen).toBe(false);
   });
 
@@ -61,5 +61,15 @@ describe('ReadTracker', () => {
     const t = new ReadTracker(rt.db);
     expect(() => t.recordRead('', 'a', null)).toThrow(expect.objectContaining({ code: 'READ_INVALID' }));
     expect(() => t.check('s', ' ', null)).toThrow(expect.objectContaining({ code: 'READ_INVALID' }));
+  });
+
+  it('counts a repeat as unchanged only when both hashes are known and equal', () => {
+    const t = new ReadTracker(rt.db);
+    t.recordRead('s1', 'a', 'h1');
+    t.recordRead('s1', 'a', 'h1'); // unchanged
+    t.recordRead('s1', 'a', 'h2'); // changed
+    t.recordRead('s1', 'a', null); // unknown
+    t.recordRead('s1', 'a', null); // unknown → never "unchanged"
+    expect(t.stats('s1')).toEqual({ files: 1, totalReads: 5, duplicateReads: 4, unchangedRepeats: 1 });
   });
 });

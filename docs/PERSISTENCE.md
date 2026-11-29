@@ -11,7 +11,7 @@ Every connection runs these pragmas:
 
 State transitions run in `BEGIN IMMEDIATE` transactions, so parallel CLI processes started by concurrent subagents serialise their writes safely.
 
-## Schema (v2)
+## Schema (v3)
 `src/persistence/migrations.ts` is the source of truth. Each table has exactly one owner.
 
 | Table | Owner | Purpose |
@@ -35,6 +35,8 @@ v2 also adds these columns:
 - `tasks.verify_first`: set when reconciliation finds work that may already be on disk.
 - `tasks.unblocks`: human unblocks, capped at 2.
 - `verification_runs.checkpoint_id`: binds a run to the attempt it verified.
+
+v3 (`read-tracking`) adds `file_reads.unchanged_repeats`: re-reads whose content hash matched the previous read of the same key (ADR-017).
 
 ## Migrations
 Migrations are append-only and versioned. Each one runs in a transaction and records `meta.schema_version`. If the database is newer than the build, Kilamu refuses to touch it (`SCHEMA_TOO_NEW`) rather than risk a downgrade.
