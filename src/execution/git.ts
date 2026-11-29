@@ -27,7 +27,8 @@ const MAX_FILTERS = 200;
 /**
  * No network for these git calls: a partial clone would otherwise lazy-fetch a missing object,
  * running a transport (`core.sshCommand`, an `ext::` remote, a credential helper) the repository
- * configures. `GIT_ALLOW_PROTOCOL` overrides `protocol.*.allow` in config.
+ * configures. `GIT_ALLOW_PROTOCOL` overrides `protocol.*.allow` in config; `none` deliberately names
+ * no protocol, so none is allowed (an empty value is easier to lose on the way).
  */
 const offlineEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' });
 
