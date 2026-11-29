@@ -32,7 +32,7 @@ The guiding metric is **verified engineering output per token**. More agents and
 
 - Claude Code 2.1.x (developed against 2.1.332)
 - **Node.js ≥ 22.18**. Kilamu runs its TypeScript directly through Node's type stripping and uses the built-in `node:sqlite`. There is no build step and there are no runtime dependencies.
-- **Tree-sitter (optional, automatic).** The first `kilamu index` in a project with TS/JS or Python files downloads the pinned Tree-sitter runtime and grammars (about 5.7 MB, integrity-checked) from `registry.npmjs.org`, for exact declarations and calls. Offline, or with `kilamu config set indexing.treeSitter off`, Kilamu uses its heuristic parsers.
+- **Tree-sitter (optional, automatic).** The first indexing run in a project with TS/JS or Python files downloads the pinned Tree-sitter runtime and grammars (about 5.7 MB, integrity-checked) from `registry.npmjs.org`, for exact declarations and calls. They run inside the `kilamu` process; see [`SECURITY.md`](SECURITY.md). Offline, or with `kilamu config set indexing.treeSitter off` (per project) or `KILAMU_TREESITTER=off` (everywhere), Kilamu uses its heuristic parsers.
 - Optional: `git` (used for checkpoints and reconciliation), `pdftotext` (for PDF indexing), and Agent Teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, experimental and something you opt into yourself).
 
 ## Install

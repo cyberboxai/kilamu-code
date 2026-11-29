@@ -42,6 +42,8 @@ export interface IndexStats {
  * or off, or changing a pin, re-indexes exactly the affected files.
  */
 export function parserIdentity(ex: Extractor, syntaxActive: boolean): { name: string; version: number } {
+  // Packed as heuristic * 10_000 + syntax * 100 + revision: each part must stay below 100 to be unambiguous.
+  if (ex.syntax && (ex.syntax.version >= 100 || SYNTAX_REVISION >= 100)) throw new KilamuError('INTERNAL', 'parser identity overflow: syntax version and revision must stay below 100');
   return syntaxActive && ex.syntax ? { name: ex.syntax.name, version: ex.version * 10_000 + ex.syntax.version * 100 + SYNTAX_REVISION } : { name: ex.name, version: ex.version };
 }
 
@@ -186,7 +188,7 @@ export class Indexer {
     const ctx: ExtractContext = { fileExists: (rel) => known.has(rel) };
     // Tree-sitter only when some file in scope has a grammar: no download for projects that cannot use it.
     if (files.some((f) => EXTRACTORS[detectLanguage(f.rel)]?.syntax)) {
-      const { provider, status } = await prepareSyntax(syntaxMode(this.rt.config.indexing.treeSitter));
+      const { provider, status } = await prepareSyntax(syntaxMode(this.rt.config.indexing.treeSitter), { notify: (m) => process.stderr.write(`${m}\n`) });
       if (provider) ctx.syntax = provider;
       stats.syntax = status;
       if (status.state === 'unavailable') this.rt.log.warn('knowledge.tree_sitter_unavailable', { detail: status.detail });
@@ -272,7 +274,9 @@ export class Indexer {
     try {
       const out = ex.extract(f.rel, text, ctx);
       const symbols = out.symbols.map((s) => ({ ...s, signature: redact(s.signature).text }));
-      return { row: { ...row, parser: parser.name, parserVersion: parser.version, status: 'INDEXED', detail: null }, symbols, edges: out.edges, chunks, text };
+      // Record the parser actually used: a file the tree could not parse keeps the heuristic identity.
+      const used = parserIdentity(ex, out.syntaxUsed === true);
+      return { row: { ...row, parser: used.name, parserVersion: used.version, status: 'INDEXED', detail: null }, symbols, edges: out.edges, chunks, text };
     } catch (e) {
       const w = this.errorWrite(row, parser, `extractor failed: ${errorMessage(e)}`);
       w.chunks = chunks;

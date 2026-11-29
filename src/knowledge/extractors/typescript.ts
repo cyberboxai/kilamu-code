@@ -196,12 +196,13 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     b.symbol(name, 'endpoint', ln, ln, (lines[ln - 1] ?? '').trim(), true);
     b.edge(fileRef(rel), 'DEFINES', `endpoint:${name}`, ln, CONF.endpoint);
   }
-  const grammar = /\.tsx$/.test(rel) ? 'tsx' : /\.[cm]?ts$/.test(rel) ? 'typescript' : 'javascript';
+  const grammar = /\.tsx$/i.test(rel) ? 'tsx' : /\.[cm]?ts$/i.test(rel) ? 'typescript' : 'javascript';
   const tree = ctx?.syntax?.parse(grammar, text);
   if (tree) {
     try {
       const facts = jsSyntaxFacts(tree, text.split('\n'), grammar !== 'javascript');
-      replaceDeclarations(b, facts.declarations, JS_DECLARATION_KINDS);
+      replaceDeclarations(b, facts.declarations, JS_DECLARATION_KINDS, tree.root.hasError);
+      b.syntaxUsed = true;
       emitCallEdges(b, facts.sites, { selfWords: TS_SELF, imported: importedFrom });
     } finally {
       tree.dispose();

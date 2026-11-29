@@ -1,7 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { errorMessage } from '../../core/errors.ts';
-import { installTreeSitter, missingFiles, treeSitterDir, type InstallOptions } from './install.ts';
+import { installTreeSitter, missingFiles, readVerified, recentFailure, treeSitterDir, type InstallOptions } from './install.ts';
 import { PACKAGES, REGISTRY } from './manifest.ts';
 
 /** Languages with a pinned grammar. */
@@ -12,6 +14,8 @@ export interface SyntaxNode {
   type: string;
   text: string;
   startIndex: number;
+  endIndex: number;
+  hasError: boolean;
   startPosition: { row: number; column: number };
   endPosition: { row: number; column: number };
   namedChildren: SyntaxNode[];
@@ -52,35 +56,54 @@ const GRAMMARS: Record<SyntaxLanguage, string> = {
 };
 
 interface WebTreeSitter {
-  Parser: { init(opts: { locateFile: () => string }): Promise<void>; new (): { setLanguage(l: unknown): void; parse(text: string): { rootNode: SyntaxNode; delete(): void } | null } };
-  Language: { load(path: string): Promise<unknown> };
+  Parser: { init(opts: { wasmBinary: Uint8Array; locateFile: () => string }): Promise<void>; new (): { setLanguage(l: unknown): void; parse(text: string): { rootNode: SyntaxNode; delete(): void } | null } };
+  Language: { load(bytes: Uint8Array): Promise<unknown> };
   Query: new (language: unknown, source: string) => { captures(node: SyntaxNode): Capture[] };
 }
 
 const loaded = new Map<string, Promise<SyntaxProvider>>();
 
 /**
- * Load the cached runtime and grammars (once per process and directory). Every file is checked
- * against its pinned SHA-256 first, so a modified cache is refused rather than executed.
+ * Load the cached runtime and grammars (once per process and directory). Every file is read once,
+ * checked against its pinned SHA-256 in memory, and only those bytes run: the JS is imported from a
+ * fresh private copy, the WASM runtime and grammars are passed as buffers. A file swapped on disk
+ * after the check is never executed. The grammars are code too (Emscripten side modules can carry JS
+ * the runtime evaluates), which is why they get the same treatment.
  */
 export function loadSyntax(dir: string = treeSitterDir()): Promise<SyntaxProvider> {
   let p = loaded.get(dir);
   if (!p) {
     p = (async () => {
-      const missing = missingFiles(dir);
-      if (missing.length) throw new Error(`missing or modified: ${missing.join(', ')}`);
-      const mod = (await import(pathToFileURL(join(dir, 'web-tree-sitter.mjs')).href)) as WebTreeSitter;
-      await mod.Parser.init({ locateFile: () => join(dir, 'web-tree-sitter.wasm') });
+      const files = readVerified(dir);
+      const priv = mkdtempSync(join(tmpdir(), 'kilamu-ts-')); // 0700, ours alone
+      let mod: WebTreeSitter;
+      try {
+        const js = join(priv, 'web-tree-sitter.mjs');
+        // The verified bytes, minus the trailing sourceMappingURL comment (the map is not cached).
+        const source = files.get('web-tree-sitter.mjs')!.toString('utf8').replace(/\n\/\/# sourceMappingURL=\S+\s*$/, '\n');
+        writeFileSync(js, source, { flag: 'wx', mode: 0o600 });
+        mod = (await import(pathToFileURL(js).href)) as WebTreeSitter;
+      } finally {
+        rmSync(priv, { recursive: true, force: true });
+      }
+      // With wasmBinary the runtime never reads its .wasm from disk; locateFile only names it.
+      await mod.Parser.init({ wasmBinary: new Uint8Array(files.get('web-tree-sitter.wasm')!), locateFile: () => join(dir, 'web-tree-sitter.wasm') });
       const languages = new Map<SyntaxLanguage, unknown>();
-      for (const [lang, file] of Object.entries(GRAMMARS) as Array<[SyntaxLanguage, string]>) languages.set(lang, await mod.Language.load(join(dir, file)));
-      const parser = new mod.Parser();
+      for (const [lang, file] of Object.entries(GRAMMARS) as Array<[SyntaxLanguage, string]>) languages.set(lang, await mod.Language.load(new Uint8Array(files.get(file)!)));
+      let parser = new mod.Parser();
       const queries = new Map<string, { captures(node: SyntaxNode): Capture[] }>();
       return {
         parse(language, text) {
           const l = languages.get(language);
           if (!l) return null;
-          parser.setLanguage(l);
-          const tree = parser.parse(text);
+          let tree: { rootNode: SyntaxNode; delete(): void } | null;
+          try {
+            parser.setLanguage(l);
+            tree = parser.parse(text);
+          } catch {
+            parser = new mod.Parser(); // a failed parse (e.g. WASM memory) must not poison later files
+            return null;
+          }
           if (!tree) return null;
           const root = tree.rootNode;
           return {
@@ -118,6 +141,8 @@ export async function prepareSyntax(mode: 'auto' | 'off', opts: InstallOptions =
   let status: SyntaxStatus = { state: 'ready' };
   try {
     if (missingFiles(dir).length) {
+      const failed = recentFailure(dir);
+      if (failed) return { provider: null, status: { state: 'unavailable', detail: `the last download failed at ${failed.toISOString()}; retrying after 10 minutes` } };
       const r = await installTreeSitter({ ...opts, dir });
       status = { state: 'installed', downloaded: r.downloaded, bytes: r.bytes };
     }
@@ -130,11 +155,26 @@ export async function prepareSyntax(mode: 'auto' | 'off', opts: InstallOptions =
 /** `kilamu doctor` row: the cache state only; never touches the network. */
 export function syntaxDiagnostic(configured: 'auto' | 'off', env: NodeJS.ProcessEnv = process.env): { name: string; status: 'ok' | 'warn'; detail: string } {
   if (syntaxMode(configured, env) === 'off') return { name: 'tree-sitter', status: 'ok', detail: 'off (indexing.treeSitter or KILAMU_TREESITTER); heuristic parsers are used' };
-  const dir = treeSitterDir(env);
+  try {
+    return cacheDiagnostic(treeSitterDir(env));
+  } catch (e) {
+    return { name: 'tree-sitter', status: 'warn', detail: `cache could not be checked: ${errorMessage(e)}` };
+  }
+}
+
+function cacheDiagnostic(dir: string): { name: string; status: 'ok' | 'warn'; detail: string } {
   const all = PACKAGES.flatMap((p) => p.files.map((f) => f.to));
   const missing = missingFiles(dir);
   const pins = PACKAGES.map((p) => `${p.name}@${p.version}`).join(', ');
-  if (missing.length === 0) return { name: 'tree-sitter', status: 'ok', detail: `ready in ${dir} (${pins})` };
+  if (missing.length === 0) {
+    try {
+      readVerified(dir);
+    } catch (e) {
+      return { name: 'tree-sitter', status: 'warn', detail: errorMessage(e) };
+    }
+    return { name: 'tree-sitter', status: 'ok', detail: `ready in ${dir} (${pins})` };
+  }
+  if (recentFailure(dir)) return { name: 'tree-sitter', status: 'warn', detail: `the last download failed; heuristic parsers are used until a retry succeeds (after 10 minutes)` };
   if (missing.length === all.length) return { name: 'tree-sitter', status: 'ok', detail: `not downloaded yet: the next \`kilamu index\` fetches ${pins} from ${REGISTRY} (pinned, integrity-checked)` };
   return { name: 'tree-sitter', status: 'warn', detail: `${missing.length} cached file(s) missing or failing their pins in ${dir}; the next index run re-downloads them` };
 }

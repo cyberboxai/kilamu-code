@@ -57,6 +57,60 @@ describe.skipIf(!syntax)('Tree-sitter extraction (TS/JS)', () => {
   });
 });
 
+describe.skipIf(!syntax)('Tree-sitter review regressions', () => {
+  it('stays linear on long concatenations and deep callback nesting (no per-site parent walks)', () => {
+    const concat = `function render(x) {\n  return "" + ${Array.from({ length: 1000 }, (_, i) => `esc(x.f${i})`).join(' + ')};\n}\nfunction esc(v) { return v; }\n`;
+    let t = performance.now();
+    expect(calls(ts.extract('src/c.js', concat, withTree()))).toEqual(['render -> src/c.js#esc']);
+    expect(performance.now() - t).toBeLessThan(3_000);
+    const nested = `function h() {}\nexport function top() {\n${'g(() => {\n'.repeat(300)}h();\n${'});\n'.repeat(300)}}\nfunction g(f) { f(); }\n`;
+    t = performance.now();
+    const r = ts.extract('src/n.ts', nested, withTree());
+    expect(calls(r)).toEqual(['top -> src/n.ts#g', 'top -> src/n.ts#h']);
+    expect(performance.now() - t).toBeLessThan(3_000);
+    const py = `def render(x):\n    return ("" + ${Array.from({ length: 500 }, (_, i) => `esc(x.f${i})`).join(' + ')})\n\ndef esc(v):\n    return v\n`;
+    t = performance.now();
+    expect(calls(python.extract('app/r.py', py, withTree()))).toEqual(['render -> app/r.py#esc']);
+    expect(performance.now() - t).toBeLessThan(3_000);
+  });
+
+  it('keeps heuristic declarations the tree lacks when the tree has errors (Flow), and picks grammars case-insensitively', () => {
+    const flow = ts.extract('src/flow.js', src('// @flow', 'export type Props = { n: number };', 'class Widget extends Component<Props> {', '  render(): Node { return helper(this.props); }', '}', 'export function helper(p: Props): string { return ""; }'), withTree());
+    expect(flow.symbols.map((x) => x.name)).toEqual(expect.arrayContaining(['Widget', 'Widget.render', 'helper']));
+    const up = ts.extract('src/UP.TS', src('interface IRepo { find(): void }', 'export class Svc extends Base implements IRepo { find() {} }'), withTree());
+    expect(syms(up)).toEqual(expect.arrayContaining(['interface IRepo 1-1', 'class Svc 2-2 *', 'method Svc.find 2-2']));
+    expect(up.edges.some((e) => e.rel === 'IMPLEMENTS' && e.dst === 'symbol:src/UP.TS#IRepo')).toBe(true);
+  });
+
+  it('drops heuristic edges whose symbol the tree shows is not code (a class inside a template string)', () => {
+    const r = ts.extract('src/gen.js', src('export const tpl = `', 'class HelloWorld extends LitElement {}', '`;'), withTree());
+    expect(r.symbols.some((x) => x.name === 'HelloWorld')).toBe(false);
+    expect(r.edges.some((e) => e.src.endsWith('#HelloWorld'))).toBe(false);
+  });
+
+  it('resolves new ns.Foo() and this.#priv(); skips computed names; signatures skip decorators; exports are exact', () => {
+    const r = ts.extract('src/a.ts', src(
+      "import * as ns from './lib';", "function open() {}", "export { open as reopen } from './other';",
+      '@Entity()', 'export class User {', '  #priv() { return 1; }', '  [Symbol.iterator]() {}', '  run() { return this.#priv() + new ns.Foo(); }', '}',
+      'export declare function amb(): void;',
+    ), withTree(['src/lib.ts']));
+    expect(calls(r)).toEqual(['User.run -> src/a.ts#User.#priv', 'User.run -> src/lib.ts#Foo']);
+    expect(r.symbols.find((x) => x.name === 'User')).toMatchObject({ lineStart: 4, signature: 'export class User {' });
+    expect(r.symbols.some((x) => x.name.includes('Symbol.iterator'))).toBe(false);
+    expect(r.symbols.find((x) => x.name === 'open')).toMatchObject({ exported: false });
+    expect(r.symbols.find((x) => x.name === 'amb')).toMatchObject({ exported: true });
+  });
+
+  it('a long minified line costs linear time and signatures are sliced to the declaration', () => {
+    const line = Array.from({ length: 4000 }, (_, i) => `function a${i}(b){return b}`).join('');
+    const t = performance.now();
+    const r = ts.extract('src/min.js', `${line}\n`, withTree());
+    expect(r.symbols).toHaveLength(4000);
+    expect(r.symbols[1]!.signature.startsWith('function a1(b)')).toBe(true);
+    expect(performance.now() - t).toBeLessThan(5_000);
+  });
+});
+
 describe.skipIf(!syntax)('Tree-sitter extraction (Python)', () => {
   it('keeps the heuristic naming: qualified classes, methods, no nested defs, decorators start the range', () => {
     const r = python.extract('app/svc.py', src(

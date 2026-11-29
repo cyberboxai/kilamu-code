@@ -259,7 +259,8 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
   if (tree) {
     try {
       const facts = pySyntaxFacts(tree, text.split('\n'));
-      replaceDeclarations(b, facts.declarations, PY_DECLARATION_KINDS);
+      replaceDeclarations(b, facts.declarations, PY_DECLARATION_KINDS, tree.root.hasError);
+      b.syntaxUsed = true;
       emitCallEdges(b, facts.sites, { selfWords: PY_SELF, imported: importedFrom });
     } finally {
       tree.dispose();
