@@ -38,11 +38,13 @@ describe('recordReadPayload hardening (ADR-017 review)', () => {
       expect(Date.now() - t0).toBeLessThan(2_000);
       expect(sha('pipe.md')).toBeNull();
     }
-    // A symlink to a device resolves outside the project and is not recorded at all.
-    symlinkSync('/dev/zero', join(root, 'zero.md'));
-    const t1 = Date.now();
-    expect(read(join(root, 'zero.md'))).toBeNull();
-    expect(Date.now() - t1).toBeLessThan(2_000);
+    // A symlink to a device resolves outside the project and is not recorded at all (POSIX: no /dev on Windows).
+    if (process.platform !== 'win32') {
+      symlinkSync('/dev/zero', join(root, 'zero.md'));
+      const t1 = Date.now();
+      expect(read(join(root, 'zero.md'))).toBeNull();
+      expect(Date.now() - t1).toBeLessThan(2_000);
+    }
   });
 
   it('ignores symlinks to files outside the project and sensitive paths', () => {
