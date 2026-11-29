@@ -10,6 +10,8 @@ import type { SyntaxProvider } from '../treesitter/runtime.ts';
 export interface ExtractResult {
   symbols: SymbolRecord[];
   edges: GraphEdge[];
+  /** True when a syntax tree supplied declarations and calls (ADR-019); the indexer records that parser. */
+  syntaxUsed?: boolean;
 }
 
 export interface ExtractContext {
@@ -66,8 +68,11 @@ export class ResultBuilder {
     this.edges.push({ src, rel, dst, path: this.rel, line, confidence });
   }
 
+  /** Set by extractors that took declarations and calls from a syntax tree. */
+  syntaxUsed = false;
+
   result(): ExtractResult {
-    return { symbols: this.symbols, edges: this.edges };
+    return { symbols: this.symbols, edges: this.edges, ...(this.syntaxUsed ? { syntaxUsed: true } : {}) };
   }
 }
 

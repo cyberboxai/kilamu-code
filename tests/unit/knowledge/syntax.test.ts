@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ExtractResult } from '../../../src/knowledge/extractors/common.ts';
 import * as python from '../../../src/knowledge/extractors/python.ts';
+import { emitCallEdges } from '../../../src/knowledge/extractors/calls.ts';
+import { ResultBuilder } from '../../../src/knowledge/extractors/common.ts';
+import { jsSyntaxFacts, replaceDeclarations, JS_DECLARATION_KINDS } from '../../../src/knowledge/extractors/syntax.ts';
 import * as ts from '../../../src/knowledge/extractors/typescript.ts';
 import { Indexer } from '../../../src/knowledge/indexer.ts';
 import { KnowledgeGraph } from '../../../src/knowledge/query.ts';
@@ -54,6 +57,95 @@ describe.skipIf(!syntax)('Tree-sitter extraction (TS/JS)', () => {
     const r = ts.extract('src/a.js', src('class A { f = () => g(); m() { this.n(); } n() {} }', 'export function g() { return new A(); }'), withTree());
     expect(syms(r)).toEqual(['class A 1-1', 'function g 2-2 *', 'method A.f 1-1', 'method A.m 1-1', 'method A.n 1-1']);
     expect(calls(r)).toEqual(['A.f -> src/a.js#g', 'A.m -> src/a.js#A.n', 'g -> src/a.js#A']);
+  });
+});
+
+describe.skipIf(!syntax)('Tree-sitter review regressions', () => {
+  // Scaling, not wall-clock limits (parallel CI workers make absolute times flaky): 4× the input must cost
+  // well under 8× the time. Linear code gives about 4×; the old parent walks gave 16× to 64×.
+  const scalesLinearly = (run: (n: number) => void, n: number) => {
+    const time = (k: number) => { const t = performance.now(); run(k); return performance.now() - t; };
+    time(n); // warm-up
+    const small = time(n);
+    const large = time(4 * n);
+    expect(large).toBeLessThan(8 * small + 250);
+  };
+
+  it('stays linear on long concatenations and deep callback nesting (no per-site parent walks)', () => {
+    const concat = (n: number) => `function render(x) {\n  return "" + ${Array.from({ length: n }, (_, i) => `esc(x.f${i})`).join(' + ')};\n}\nfunction esc(v) { return v; }\n`;
+    expect(calls(ts.extract('src/c.js', concat(1000), withTree()))).toEqual(['render -> src/c.js#esc']);
+    scalesLinearly((n) => ts.extract('src/c.js', concat(n), withTree()), 250);
+    const nested = (n: number) => `function h() {}\nexport function top() {\n${'g(() => {\n'.repeat(n)}h();\n${'});\n'.repeat(n)}}\nfunction g(f) { f(); }\n`;
+    expect(calls(ts.extract('src/n.ts', nested(300), withTree()))).toEqual(['top -> src/n.ts#g', 'top -> src/n.ts#h']);
+    scalesLinearly((n) => ts.extract('src/n.ts', nested(n), withTree()), 75);
+    const py = (n: number) => `def render(x):\n    return ("" + ${Array.from({ length: n }, (_, i) => `esc(x.f${i})`).join(' + ')})\n\ndef esc(v):\n    return v\n`;
+    expect(calls(python.extract('app/r.py', py(500), withTree()))).toEqual(['render -> app/r.py#esc']);
+    scalesLinearly((n) => python.extract('app/r.py', py(n), withTree()), 125);
+  });
+
+  it('keeps heuristic declarations the tree lacks when the tree has errors (Flow), and picks grammars case-insensitively', () => {
+    const flow = ts.extract('src/flow.js', src('// @flow', 'export type Props = { n: number };', 'class Widget extends Component<Props> {', '  render(): Node { return helper(this.props); }', '}', 'export function helper(p: Props): string { return ""; }'), withTree());
+    expect(flow.symbols.map((x) => x.name)).toEqual(expect.arrayContaining(['Widget', 'Widget.render', 'helper']));
+    const up = ts.extract('src/UP.TS', src('interface IRepo { find(): void }', 'export class Svc extends Base implements IRepo { find() {} }'), withTree());
+    expect(syms(up)).toEqual(expect.arrayContaining(['interface IRepo 1-1', 'class Svc 2-2 *', 'method Svc.find 2-2']));
+    expect(up.edges.some((e) => e.rel === 'IMPLEMENTS' && e.dst === 'symbol:src/UP.TS#IRepo')).toBe(true);
+  });
+
+  it('resolves calls between functions on the same line, and keeps calls in files with syntax errors', () => {
+    expect(calls(ts.extract('src/one.js', 'function a(){return b()}function b(){return 1}function c(){return a()}\n', withTree())))
+      .toEqual(['a -> src/one.js#b', 'c -> src/one.js#a']);
+    const flow = ts.extract('src/flow.js', src('// @flow', 'export type Props = { n: number };', 'class Widget extends Component<Props> {', '  render(): Node { return helper(this.props); }', '}', 'export function helper(p: Props): string { return ""; }'), withTree());
+    expect(calls(flow)).toEqual(['Widget.render -> src/flow.js#helper']);
+  });
+
+  it('call resolution stays linear with thousands of functions on one line', () => {
+    const resolve = (n: number) => {
+      const text = `${Array.from({ length: n }, (_, i) => `function a${i}(b){return a${(i + 1) % n}(b)}`).join('')}\n`;
+      const tree = syntax!.parse('javascript', text)!;
+      try {
+        const facts = jsSyntaxFacts(tree, [text], false);
+        const b = new ResultBuilder('src/min.js');
+        replaceDeclarations(b, facts.declarations, JS_DECLARATION_KINDS);
+        emitCallEdges(b, facts.sites, { selfWords: new Set(['this']), imported: new Map() }, facts.nesting);
+        return b.edges.length;
+      } finally {
+        tree.dispose();
+      }
+    };
+    expect(resolve(2000)).toBe(2000);
+    scalesLinearly(resolve, 1000);
+  });
+
+  it('drops heuristic edges whose symbol the tree shows is not code (a class inside a template string)', () => {
+    const r = ts.extract('src/gen.js', src('export const tpl = `', 'class HelloWorld extends LitElement {}', '`;'), withTree());
+    expect(r.symbols.some((x) => x.name === 'HelloWorld')).toBe(false);
+    expect(r.edges.some((e) => e.src.endsWith('#HelloWorld'))).toBe(false);
+  });
+
+  it('resolves new ns.Foo() and this.#priv(); skips computed names; signatures skip decorators; exports are exact', () => {
+    const r = ts.extract('src/a.ts', src(
+      "import * as ns from './lib';", "function open() {}", "export { open as reopen } from './other';",
+      '@Entity()', 'export class User {', '  #priv() { return 1; }', '  [Symbol.iterator]() {}', '  run() { return this.#priv() + new ns.Foo(); }', '}',
+      'export declare function amb(): void;',
+    ), withTree(['src/lib.ts']));
+    expect(calls(r)).toEqual(['User.run -> src/a.ts#User.#priv', 'User.run -> src/lib.ts#Foo']);
+    expect(r.symbols.find((x) => x.name === 'User')).toMatchObject({ lineStart: 4, signature: 'export class User {' });
+    expect(r.symbols.some((x) => x.name.includes('Symbol.iterator'))).toBe(false);
+    expect(r.symbols.find((x) => x.name === 'open')).toMatchObject({ exported: false });
+    expect(r.symbols.find((x) => x.name === 'amb')).toMatchObject({ exported: true });
+  });
+
+  it('a long minified line costs linear time and signatures are sliced to the declaration', () => {
+    // The tree path alone: the heuristic line scanner is itself slow on minified files (not changed here).
+    const facts = (n: number) => {
+      const text = `${Array.from({ length: n }, (_, i) => `function a${i}(b){return b}`).join('')}\n`;
+      const tree = syntax!.parse('javascript', text)!;
+      try { return jsSyntaxFacts(tree, text.split('\n'), false); } finally { tree.dispose(); }
+    };
+    const f = facts(4000);
+    expect(f.declarations).toHaveLength(4000);
+    expect(f.declarations[1]!.signature.startsWith('function a1(b)')).toBe(true);
+    scalesLinearly(facts, 1000);
   });
 });
 
