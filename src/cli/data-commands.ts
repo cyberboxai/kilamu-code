@@ -9,7 +9,7 @@ import type { ArtifactRef, MemoryCategory, MemoryValidation, TaskClass } from '.
 import { compressAndStore, renderSummary } from '../context/compress.ts';
 import { buildContextPack, renderContextPack } from '../context/pack.ts';
 import { costReport, renderCostReport } from '../cost/report.ts';
-import { Indexer } from '../knowledge/indexer.ts';
+import { Indexer, type IndexStats } from '../knowledge/indexer.ts';
 import type { ImpactReport } from '../knowledge/query.ts';
 import { backupTo, currentVersion, integrityCheck } from '../persistence/db.ts';
 import { SCHEMA_VERSION } from '../persistence/migrations.ts';
@@ -30,8 +30,16 @@ export async function cmdIndex(app: App, argv: string[]): Promise<CommandResult>
   const langs = Object.entries(stats.byLanguage).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${v}`).join(' ');
   return {
     data: stats,
-    text: `Indexed in ${stats.durationMs} ms — scanned ${stats.scanned}, indexed ${stats.indexed}, unchanged ${stats.unchanged}, removed ${stats.removed}, skipped ${stats.skipped}, errors ${stats.errors}\n${langs}`,
+    text: `Indexed in ${stats.durationMs} ms — scanned ${stats.scanned}, indexed ${stats.indexed}, unchanged ${stats.unchanged}, removed ${stats.removed}, skipped ${stats.skipped}, errors ${stats.errors}\n${langs}${syntaxLine(stats.syntax)}`,
   };
+}
+
+function syntaxLine(s: IndexStats['syntax']): string {
+  if (!s) return '';
+  if (s.state === 'installed') return `\nTree-sitter: downloaded ${s.downloaded?.join(', ')} (${((s.bytes ?? 0) / 1e6).toFixed(1)} MB, integrity verified)`;
+  if (s.state === 'unavailable') return `\nTree-sitter unavailable, heuristic parsers used: ${oneLine(s.detail ?? 'unknown', 200)}`;
+  if (s.state === 'off') return '\nTree-sitter: off (indexing.treeSitter); heuristic parsers used';
+  return '\nTree-sitter: on';
 }
 
 async function ensureIndexed(app: App): Promise<void> {

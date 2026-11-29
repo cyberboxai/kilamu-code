@@ -9,7 +9,9 @@ import { tx, type Db } from '../persistence/db.ts';
 import type { Runtime } from '../runtime.ts';
 import { chunkPages, chunkText, type Chunk } from './chunker.ts';
 import { clip, lineAt, lineIndex } from './extractors/common.ts';
-import { EXTRACTORS, NO_PARSER, PDF_PARSER, TEXT_PARSER, type ExtractContext } from './extractors/index.ts';
+import { EXTRACTORS, NO_PARSER, PDF_PARSER, TEXT_PARSER, type ExtractContext, type Extractor } from './extractors/index.ts';
+import { REVISION as SYNTAX_REVISION } from './treesitter/manifest.ts';
+import { prepareSyntax, syntaxMode, type SyntaxStatus } from './treesitter/runtime.ts';
 import { CODE_LANGUAGES, detectLanguage, type Language } from './languages.ts';
 import { RAILS_MIGRATION_RE, RAILS_SCHEMA_RE } from './extractors/ruby.ts';
 import { LARAVEL_MIGRATION_RE } from './extractors/php.ts';
@@ -30,6 +32,17 @@ export interface IndexStats {
   errors: number;
   durationMs: number;
   byLanguage: Record<string, number>;
+  /** Tree-sitter for this run (ADR-019); absent when no file in scope has a grammar. */
+  syntax?: SyntaxStatus;
+}
+
+/**
+ * Parser identity of an extractor for this run. With Tree-sitter active the identity changes
+ * (name, and a version that folds in the heuristic version and the grammar pins), so turning it on
+ * or off, or changing a pin, re-indexes exactly the affected files.
+ */
+export function parserIdentity(ex: Extractor, syntaxActive: boolean): { name: string; version: number } {
+  return syntaxActive && ex.syntax ? { name: ex.syntax.name, version: ex.version * 10_000 + ex.syntax.version * 100 + SYNTAX_REVISION } : { name: ex.name, version: ex.version };
 }
 
 export interface IndexOptions {
@@ -171,6 +184,14 @@ export class Indexer {
     const columnsBefore = this.columnSignature();
     const known = new Set(walk.files.map((f) => f.rel));
     const ctx: ExtractContext = { fileExists: (rel) => known.has(rel) };
+    // Tree-sitter only when some file in scope has a grammar: no download for projects that cannot use it.
+    if (files.some((f) => EXTRACTORS[detectLanguage(f.rel)]?.syntax)) {
+      const { provider, status } = await prepareSyntax(syntaxMode(this.rt.config.indexing.treeSitter));
+      if (provider) ctx.syntax = provider;
+      stats.syntax = status;
+      if (status.state === 'unavailable') this.rt.log.warn('knowledge.tree_sitter_unavailable', { detail: status.detail });
+      else if (status.state === 'installed') this.rt.log.info('knowledge.tree_sitter_installed', { downloaded: status.downloaded, bytes: status.bytes });
+    }
 
     // Removals first and schema sources first: the column set is final before any code file is linked.
     const current = new Set(files.map((f) => f.rel));
@@ -239,21 +260,21 @@ export class Indexer {
       return this.errorWrite({ ...base, sha256: '' }, TEXT_PARSER, `read failed: ${errorMessage(e)}`);
     }
     const digest = sha256(buf);
-    const parser = language === 'pdf' ? ((await this.hasPdftotext()) ? PDF_PARSER : NO_PARSER) : (EXTRACTORS[language] ?? TEXT_PARSER);
+    const ex = EXTRACTORS[language];
+    const parser = language === 'pdf' ? ((await this.hasPdftotext()) ? PDF_PARSER : NO_PARSER) : ex ? parserIdentity(ex, Boolean(ctx.syntax)) : TEXT_PARSER;
     if (prev && prev.sha256 === digest && prev.parser === parser.name && prev.parser_version === parser.version) return null;
     const row = { ...base, sha256: digest };
     if (language === 'pdf') return this.processPdf(row, parser.name === PDF_PARSER.name);
 
     const text = buf.toString('utf8');
     const chunks = chunkText(text);
-    const extractor = EXTRACTORS[language];
-    if (!extractor) return { row: { ...row, parser: TEXT_PARSER.name, parserVersion: TEXT_PARSER.version, status: 'INDEXED', detail: null }, symbols: [], edges: [], chunks, text };
+    if (!ex) return { row: { ...row, parser: TEXT_PARSER.name, parserVersion: TEXT_PARSER.version, status: 'INDEXED', detail: null }, symbols: [], edges: [], chunks, text };
     try {
-      const out = extractor.extract(f.rel, text, ctx);
+      const out = ex.extract(f.rel, text, ctx);
       const symbols = out.symbols.map((s) => ({ ...s, signature: redact(s.signature).text }));
-      return { row: { ...row, parser: extractor.name, parserVersion: extractor.version, status: 'INDEXED', detail: null }, symbols, edges: out.edges, chunks, text };
+      return { row: { ...row, parser: parser.name, parserVersion: parser.version, status: 'INDEXED', detail: null }, symbols, edges: out.edges, chunks, text };
     } catch (e) {
-      const w = this.errorWrite(row, extractor, `extractor failed: ${errorMessage(e)}`);
+      const w = this.errorWrite(row, parser, `extractor failed: ${errorMessage(e)}`);
       w.chunks = chunks;
       return w;
     }

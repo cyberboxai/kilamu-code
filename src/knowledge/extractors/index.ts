@@ -16,10 +16,11 @@ import * as typescript from './typescript.ts';
 
 export type { ExtractContext, ExtractResult, Extractor } from './common.ts';
 
-const asExtractor = (m: { PARSER_NAME: string; PARSER_VERSION: number; extract: Extractor['extract'] }): Extractor => ({
+const asExtractor = (m: { PARSER_NAME: string; PARSER_VERSION: number; SYNTAX_PARSER_NAME?: string; SYNTAX_PARSER_VERSION?: number; extract: Extractor['extract'] }): Extractor => ({
   name: m.PARSER_NAME,
   version: m.PARSER_VERSION,
   extract: m.extract,
+  ...(m.SYNTAX_PARSER_NAME && m.SYNTAX_PARSER_VERSION ? { syntax: { name: m.SYNTAX_PARSER_NAME, version: m.SYNTAX_PARSER_VERSION } } : {}),
 });
 
 const TS = asExtractor(typescript);

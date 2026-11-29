@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import type { EdgeRelation, GraphEdge, NodeRef, SymbolRecord } from '../../core/types.ts';
+import type { SyntaxProvider } from '../treesitter/runtime.ts';
 
 /**
  * Shared helpers for the regex/line-scanner extractors. Everything here is
@@ -14,6 +15,8 @@ export interface ExtractResult {
 export interface ExtractContext {
   /** True if `rel` (POSIX, project-relative) is a known project file. */
   fileExists?: (rel: string) => boolean;
+  /** Tree-sitter, when installed and enabled (ADR-019). Extractors that support it use it for declarations and calls. */
+  syntax?: SyntaxProvider;
 }
 
 export interface Extractor {
@@ -21,6 +24,8 @@ export interface Extractor {
   name: string;
   /** Stored in files.parser_version; bump to force a reindex. */
   version: number;
+  /** Parser identity used instead when Tree-sitter is active for this extractor (ADR-019). */
+  syntax?: { name: string; version: number };
   extract(rel: string, text: string, ctx?: ExtractContext): ExtractResult;
 }
 

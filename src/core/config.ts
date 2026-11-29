@@ -37,6 +37,12 @@ export interface KilamuConfig {
   indexing: {
     maxFiles: number;
     respectGitignore: boolean;
+    /**
+     * Tree-sitter parsers for TS/JS and Python (ADR-019): 'auto' downloads the pinned runtime and grammars
+     * on first use and falls back to the heuristic extractors when unavailable; 'off' never downloads.
+     * The KILAMU_TREESITTER environment variable overrides it.
+     */
+    treeSitter: 'auto' | 'off';
   };
   memory: {
     /** Minimum confidence required to promote to a reusable pattern. */
@@ -84,6 +90,7 @@ export const DEFAULT_CONFIG: KilamuConfig = {
   indexing: {
     maxFiles: 50_000,
     respectGitignore: true,
+    treeSitter: 'auto',
   },
   memory: {
     promotionConfidence: 0.8,
@@ -128,6 +135,7 @@ function validate(c: KilamuConfig): KilamuConfig {
     throw new KilamuError('CONFIG_INVALID', 'execution.verificationReserve must be within 0..0.5');
   }
   if (!['auto', 'SINGLE', 'SUBAGENT', 'TEAM'].includes(e.mode)) throw new KilamuError('CONFIG_INVALID', 'execution.mode invalid');
+  if (!['auto', 'off'].includes(c.indexing.treeSitter)) throw new KilamuError('CONFIG_INVALID', 'indexing.treeSitter must be "auto" or "off"');
   const ranges: Array<[string, number, number, number]> = [
     ['execution.defaultBudgetTokens', e.defaultBudgetTokens, 1_000, 50_000_000],
     ['context.defaultBudgetTokens', c.context.defaultBudgetTokens, 500, 200_000],

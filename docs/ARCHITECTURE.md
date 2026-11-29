@@ -119,4 +119,4 @@ See `SECURITY.md`.
 - Sensitive paths are never indexed.
 - Verification commands run without a shell and only from an allowlist.
 - Plugin agents cannot carry `permissionMode`, `hooks` or `mcpServers` (the platform ignores them).
-- No network calls, no telemetry.
+- No telemetry. The one network call is the pinned, integrity-checked Tree-sitter download on first index (ADR-019), which can be turned off.

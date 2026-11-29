@@ -51,7 +51,8 @@ Kilamu makes no cost-saving claim. These features measure and bound spend; they 
 - ✅ JPA/Hibernate entity mapping (Java and Kotlin)
 - ✅ PHP extractor with Laravel migrations, Eloquent and Doctrine (attributes)
 - ✅ Heuristic call graph (CALLS) for TS/JS and Python; impact follows callers
-- ⏳ Tree-sitter parsers; call graph for the other languages
+- ✅ Tree-sitter parsers for TS/JS and Python, downloaded on first use with pinned hashes; heuristic fallback (ADR-019)
+- ⏳ Call graph for the other languages (Go, Rust, JVM, C-family, C#, Ruby, PHP)
 
 ## Phase 6: Production readiness 🟡
 - ✅ Security review, with HIGH and MEDIUM findings fixed and regression-tested
@@ -63,11 +64,10 @@ Kilamu makes no cost-saving claim. These features measure and bound spend; they 
 - ✅ Update-safe statusline shim (R-07)
 
 ## Next up (priority order)
-1. Tree-sitter parsers for TS/JS and Python, downloaded on first use with pinned hashes; the regex extractors stay as the fallback (ADR-019).
-2. SUBAGENT mode is chosen but not followed: in the live run the model did all four tasks itself. Make the orchestrate skill's SUBAGENT instructions concrete (one Agent call per independent task, with its brief), then re-check live.
-3. Sensitive-path checks on the resolved path as well as the named one, in context packs and memory sources (follow-up from the PR #13 security review).
-4. Manual checks in an interactive session (not possible headless):
+1. SUBAGENT mode is chosen but not followed: in the live run the model did all four tasks itself. Make the orchestrate skill's SUBAGENT instructions concrete (one Agent call per independent task, with its brief), then re-check live.
+2. Sensitive-path checks on the resolved path as well as the named one, in context packs and memory sources (follow-up from the PR #13 security review).
+3. Manual checks in an interactive session (not possible headless):
    - TEAM mode with Agent Teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`): a plan with two independent writers forms a team, and the TaskCompleted gate blocks an unverified task.
    - The statusline in the live UI (`kilamu statusline install --scope project`).
    - A session on Windows with Git for Windows: SessionStart orientation, `kilamu verify` running `npm test`.
-5. Release prep: version bump, CHANGELOG release section, README claims check.
+4. Release prep: version bump, CHANGELOG release section, README claims check.

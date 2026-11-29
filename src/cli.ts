@@ -85,6 +85,16 @@ async function doctor(argv: string[]): Promise<CommandResult> {
   } else {
     extra.push({ name: 'storage', status: 'warn', detail: `not initialized in ${root} — run kilamu init` });
   }
+  const [{ syntaxDiagnostic }, { loadConfig }] = await Promise.all([import('./knowledge/treesitter/runtime.ts'), import('./core/config.ts')]);
+  let treeSitter: 'auto' | 'off' = 'auto';
+  if (isInitialized(paths)) {
+    try {
+      treeSitter = loadConfig(paths).indexing.treeSitter;
+    } catch {
+      // an invalid config is reported by the storage checks
+    }
+  }
+  extra.push(syntaxDiagnostic(treeSitter));
   const failed = !caps.nodeSupported || !caps.sqliteAvailable || !caps.fts5Available || extra.some((e) => e.status === 'fail');
   return { data: { capabilities: caps, checks: extra }, text: renderDoctor(caps, extra), exitCode: failed ? 1 : 0 };
 }

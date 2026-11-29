@@ -3,7 +3,8 @@ import type { SymbolRecord } from '../../core/types.ts';
 import {
   CONF, ResultBuilder, blankOut, fileRef, firstExisting, joinRel, splitTopLevel, symbolRef, typeTarget, type ExtractContext, type ExtractResult, type ImportBinding,
 } from './common.ts';
-import { blankQuotedStrings, callEdges } from './calls.ts';
+import { blankQuotedStrings, callEdges, emitCallEdges } from './calls.ts';
+import { PY_DECLARATION_KINDS, pySyntaxFacts, replaceDeclarations } from './syntax.ts';
 
 /**
  * Python regex/indentation extractor: def/class (bases → EXTENDS), imports,
@@ -13,6 +14,9 @@ import { blankQuotedStrings, callEdges } from './calls.ts';
  */
 export const PARSER_NAME = 'python-regex';
 export const PARSER_VERSION = 2;
+/** Identity when Tree-sitter supplies declarations and calls (ADR-019). */
+export const SYNTAX_PARSER_NAME = 'python-tree-sitter';
+export const SYNTAX_PARSER_VERSION = 1;
 
 const PY_SELF = new Set(['self', 'cls']);
 
@@ -251,7 +255,18 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       }
     }
   }
-  callEdges(b, code.split('\n').map(blankQuotedStrings), { selfWords: PY_SELF, imported: importedFrom });
+  const tree = ctx?.syntax?.parse('python', text);
+  if (tree) {
+    try {
+      const facts = pySyntaxFacts(tree, text.split('\n'));
+      replaceDeclarations(b, facts.declarations, PY_DECLARATION_KINDS);
+      emitCallEdges(b, facts.sites, { selfWords: PY_SELF, imported: importedFrom });
+    } finally {
+      tree.dispose();
+    }
+  } else {
+    callEdges(b, code.split('\n').map(blankQuotedStrings), { selfWords: PY_SELF, imported: importedFrom });
+  }
   return b.result();
 }
 

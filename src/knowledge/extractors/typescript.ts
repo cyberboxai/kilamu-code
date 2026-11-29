@@ -3,7 +3,8 @@ import {
   CONF, ResultBuilder, blockEnd, braceDepths, fileRef, firstExisting, joinRel, lineAt, lineIndex, splitTopLevel, stripCLike, symbolRef, typeTarget,
   type ExtractContext, type ExtractResult, type ImportBinding,
 } from './common.ts';
-import { callEdges } from './calls.ts';
+import { callEdges, emitCallEdges } from './calls.ts';
+import { JS_DECLARATION_KINDS, jsSyntaxFacts, replaceDeclarations } from './syntax.ts';
 
 /**
  * TypeScript / JavaScript (ts, tsx, js, jsx, mjs, cjs) regex extractor.
@@ -15,6 +16,9 @@ import { callEdges } from './calls.ts';
  */
 export const PARSER_NAME = 'ts-js-regex';
 export const PARSER_VERSION = 3;
+/** Identity when Tree-sitter supplies declarations and calls (ADR-019). */
+export const SYNTAX_PARSER_NAME = 'ts-js-tree-sitter';
+export const SYNTAX_PARSER_VERSION = 1;
 
 const ID = '[A-Za-z_$][\\w$]*';
 const FUNC_RE = new RegExp(`^(export\\s+)?(default\\s+)?(?:declare\\s+)?(?:async\\s+)?function\\s*\\*?\\s*(${ID})`);
@@ -192,7 +196,19 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     b.symbol(name, 'endpoint', ln, ln, (lines[ln - 1] ?? '').trim(), true);
     b.edge(fileRef(rel), 'DEFINES', `endpoint:${name}`, ln, CONF.endpoint);
   }
-  callEdges(b, skel, { selfWords: TS_SELF, imported: importedFrom, memberDeclarations: true, jsx: /\.[jt]sx$/.test(rel) });
+  const grammar = /\.tsx$/.test(rel) ? 'tsx' : /\.[cm]?ts$/.test(rel) ? 'typescript' : 'javascript';
+  const tree = ctx?.syntax?.parse(grammar, text);
+  if (tree) {
+    try {
+      const facts = jsSyntaxFacts(tree, text.split('\n'), grammar !== 'javascript');
+      replaceDeclarations(b, facts.declarations, JS_DECLARATION_KINDS);
+      emitCallEdges(b, facts.sites, { selfWords: TS_SELF, imported: importedFrom });
+    } finally {
+      tree.dispose();
+    }
+  } else {
+    callEdges(b, skel, { selfWords: TS_SELF, imported: importedFrom, memberDeclarations: true, jsx: /\.[jt]sx$/.test(rel) });
+  }
   return b.result();
 }
 
