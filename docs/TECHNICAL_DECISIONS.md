@@ -108,4 +108,32 @@ Each decision is listed with its context, choice, rationale and consequences. Su
   - Every session in an initialised project pays about 120 more tokens.
   - The hint may over-trigger orchestration on small tasks, which costs more than it saves.
   - Neither benefit nor harm is measured yet. Shipping as default-on is provisional until an A/B run with the hint (and an explicit-invocation arm) shows its effect.
+## ADR-018: Process start-up: load only what a process uses
+- **Context.**
+  - **Cost.** Kilamu runs its TypeScript through Node's type stripping, with no build step (ADR-001), so every process pays per loaded module. Node 22's compile cache does not cover stripped TypeScript: about 200 ms is fixed initialisation, and the rest grows with the module graph.
+  - **Cause.** Every `kilamu` process loaded nearly the whole CLI (64 of 70 modules). `App` imported every service statically, and the launcher started a second `node` process only to check the version.
+  - **Result.** About 1.3 s for every hook, statusline render and command, MEASURED. That included the SessionStart hook in projects that never ran `kilamu init`.
+- **Decision.**
+  1. **`CoreApp`** (`src/core-app.ts`: runtime, executions, events, usage, session) for hooks and the statusline. `App extends CoreApp` adds knowledge, memory, artifacts and verification for commands.
+  2. **`cli.ts`** loads command modules, hooks, statusline, doctor and config with dynamic `import()` on demand. Its static graph is 10 modules; the no-op hook path loads 7.
+  3. **Hook fast path.** `cli/hook-gate.ts` handles the hook prelude (parse the payload, update the plugin-root pointer, check trust) without loading the hook modules. Projects without Kilamu state end there.
+  4. **Opt-in Bash compression** loads its modules inside the handler.
+  5. **Launcher.** It execs one plain-JS entry (`src/entry.mjs`) that checks the Node version, then imports the CLI. Its warning filter (`src/warnings.mjs`) hides only `ExperimentalWarning`, honours `NODE_NO_WARNINGS`, `--no-warnings` and `--trace-warnings`, and prints in Node's format.
+
+  `tests/unit/core/startup-graph.test.ts` pins the static graphs of these entry points.
+- **Rejected.**
+  - **`createRequire()` of the `.ts` modules for lazy synchronous getters.** It works on Node 22.23, but under vitest it loads a second, native copy of each module, and `isKilamuError` relies on `instanceof`.
+  - **A build step.** It conflicts with ADR-001.
+- **Consequences.** MEASURED on 2026-11-29, side by side with `main`, median of 11, load average about 3.3:
+
+  | | before | after |
+  |---|---|---|
+  | SessionStart, project without Kilamu | 1,272 ms | 552 ms |
+  | hooks with Kilamu (session-start, pre-compact, task-completed) | about 1,290 ms | about 860 ms |
+  | statusline render | 1,338 ms | 926 ms |
+  | `version` | 1,351 ms | 547 ms |
+  | `config get` | 1,268 ms | 624 ms |
+  | `search` | 1,238 ms | 1,083 ms |
+
+  The remaining floor, about 0.5 s, is Node start-up plus type-stripping initialisation.
 

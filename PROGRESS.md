@@ -13,6 +13,7 @@ Last updated: 2026-11-26 · Lead: Claude (founding engineering team) · Founder:
 | Live headless session (`claude -p --model haiku --plugin-dir .`) | SessionStart injected `[Kilamu Code] Active execution …`; `kilamu version` ran as a bare command through the plugin's `bin/` |
 | Local benchmarks (`npm run bench`) | see `docs/COST_ENGINE.md` |
 | A/B benchmark vs plain Claude Code (`scripts/ab-bench.ts`, sonnet, 3 tasks × 3 runs) | 18/18 trials verified (9/9 per arm). Kilamu costs +2.5% to +3.7% more on small tasks (always-on overhead). No subagents were spawned in either arm. No savings claimed. See `docs/COST_ENGINE.md` |
+| A/B benchmark v2 (`--runs 5 --isolate`, 7 tasks, 70 trials, sonnet) | 35/35 verified in both arms. Kilamu costs **+6.9%** in total (+2.0% to +19.7% median per task) and was the more expensive arm in 31/35 pairs. Kilamu engaged in **0/35** sessions. See `docs/COST_ENGINE.md` |
 | Dogfood execution on this repo | `ex_0mwwme603e99d9f7829`: SINGLE mode, task B1 VERIFIED on 4/4 criteria (`npm run typecheck`, 2× file_contains, the benchmark run); evidence artifacts recorded |
 
 ## Feature classification
@@ -56,11 +57,12 @@ These have automated tests, and where noted, live or dogfood evidence.
 
 ### PARTIALLY IMPLEMENTED
 - **Duplicate-read tracking.** The API exists and is tested; no hook feeds it.
-- **Knowledge graph depth.** No call graph, no Tree-sitter, and ORM mapping only for Django and SQLAlchemy. YAML, TOML and JSON cover top-level keys and dependencies only.
+- **Knowledge graph depth.** No call graph and no Tree-sitter. ORM and schema mapping covers Django, SQLAlchemy, Prisma, TypeORM and ActiveRecord; Hibernate/JPA and PHP ORMs are not covered. YAML, TOML and JSON cover top-level keys and dependencies only.
 - **Tool intelligence.** Discovery covers project `.mcp.json` only, by name and transport. Recommendations come from keyword heuristics. A result cache API exists but is unused by commands.
 
 ### PLANNED
-- A/B benchmark at full protocol scale: 6 task kinds, N ≥ 5, randomised arm order, isolated user config. A first, smaller run is recorded in `docs/COST_ENGINE.md`.
+- **Kilamu engagement.** The plugin is never used on its own initiative: 0/35 sessions in the full A/B run. The always-on layer is pure overhead until that changes. Options: a SessionStart hint in initialised projects, or a prompt-classification hook. Either must be benchmarked.
+- **Explicit-invocation A/B arm** (`/kilamu-code:orchestrate`), to measure Kilamu's value when it is used.
 - Tree-sitter parsers.
 - Worktree isolation for TEAM writers.
 - Re-planning of active executions.
@@ -105,7 +107,13 @@ Median of 5 runs on this repository:
 - Bugfix: Kilamu has −1.6% median cost, but the spread is dominated by one arm-A outlier with a large prompt-cache write.
 - Kilamu's orchestration never engaged: 0 subagents in either arm.
 
-No savings percentage versus plain Claude Code is claimed. See `docs/COST_ENGINE.md`.
+## A/B benchmark v2 (model calls, 2026-11-26 to 29)
+- 7 tasks × 5 runs × 2 arms on `sonnet`, with `--isolate` and seeded arm order. Both arms verified 35/35.
+- Kilamu is **worse on every task**: median cost +2.0% (security-fix) to +19.7% (refactor-rename), and +6.9% in total.
+- Kilamu engaged in **0/35** sessions, including the multi-deliverable task, so this measures its always-on overhead only.
+- The run was interrupted by the account usage limit after 26 trials and finished with `--resume`.
+
+No savings percentage versus plain Claude Code is claimed. The plugin as installed measurably costs more. See `docs/COST_ENGINE.md`.
 
 ## Prioritised remaining work
 See `TASKS.md` → "Next up".
