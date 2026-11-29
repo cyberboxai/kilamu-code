@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { copyFileExclusive, isSymlink, writeFileAtomic } from '../core/fsx.ts';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { App } from '../app.ts';
+import { CoreApp } from '../core-app.ts';
 import { KilamuError } from '../core/errors.ts';
 import { parseJsonStrict, projectPaths, userConfigDir } from '../core/paths.ts';
 import { isInitialized } from '../core/trust.ts';
@@ -11,6 +11,9 @@ import type { HudState, UsageSample } from '../core/types.ts';
 import { parseStatuslinePayload, renderStatusline } from '../observability/statusline.ts';
 import { flag, parseSub, readStdin, str } from './args.ts';
 import type { CommandResult } from './output.ts';
+import { pluginRootPointer, recordPluginRoot } from './plugin-root.ts';
+
+export { pluginRootPointer, recordPluginRoot } from './plugin-root.ts';
 
 const PLUGIN_ROOT = resolve(import.meta.dirname, '..', '..');
 /**
@@ -21,10 +24,6 @@ const PLUGIN_ROOT = resolve(import.meta.dirname, '..', '..');
  */
 export function shimPath(): string {
   return join(userConfigDir(), 'statusline.sh');
-}
-
-export function pluginRootPointer(): string {
-  return join(userConfigDir(), 'plugin-root');
 }
 
 export function statuslineCommand(): string {
@@ -43,19 +42,6 @@ ROOT=""
 [ -x "$ROOT/bin/kilamu" ] || ROOT="${fallback}"
 exec "$ROOT/bin/kilamu" statusline
 `;
-}
-
-/** Record where the plugin currently lives (SessionStart hook + install). Cheap, idempotent, symlink-safe. */
-export function recordPluginRoot(root: string): void {
-  if (!root || /[\r\n]/.test(root) || !existsSync(join(root, 'bin', 'kilamu'))) return;
-  const pointer = pluginRootPointer();
-  try {
-    if (existsSync(pointer) && readFileSync(pointer, 'utf8').trim() === root) return;
-    mkdirSync(userConfigDir(), { recursive: true, mode: 0o700 });
-    writeFileAtomic(pointer, `${root}\n`, { refuseSymlinkTarget: true });
-  } catch {
-    // best effort: the shim falls back to the install-time root
-  }
 }
 
 /** Is this statusLine command one Kilamu installed (current shim or legacy direct path)? */
@@ -84,7 +70,7 @@ function usageFromSample(s: UsageSample | null, payloadModel: string | null): Hu
 }
 
 /** Build the HUD state from durable state + the latest measured sample. No model calls, no indexing. */
-export function buildHudState(app: App | null, sample: UsageSample | null, payload: unknown): HudState {
+export function buildHudState(app: CoreApp | null, sample: UsageSample | null, payload: unknown): HudState {
   const p = obj(payload);
   const model = typeof obj(p.model).display_name === 'string' ? (obj(p.model).display_name as string) : null;
   const usage = usageFromSample(sample, model);
@@ -131,9 +117,9 @@ export async function renderFromStdin(): Promise<string> {
   if (!isInitialized(projectPaths(root))) {
     return renderStatusline(buildHudState(null, null, payload), { color });
   }
-  let app: App | null = null;
+  let app: CoreApp | null = null;
   try {
-    app = App.open(root);
+    app = CoreApp.open(root);
     const sample = app.usage.recordStatusline(payload);
     if (sample?.sessionId) app.setSessionId(sample.sessionId);
     return renderStatusline(buildHudState(app, sample, payload), { color });

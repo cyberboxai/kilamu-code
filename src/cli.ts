@@ -2,21 +2,20 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { App } from './app.ts';
+import type { App } from './app.ts';
 import { errorMessage, isKilamuError, KilamuError } from './core/errors.ts';
 import { DATA_DIR_NAME, findProjectRoot, projectPaths } from './core/paths.ts';
 import { isInitialized } from './core/trust.ts';
-import { flag, parse } from './cli/args.ts';
-import { cmdConfig } from './cli/config-command.ts';
-import {
-  cmdArtifact, cmdChecks, cmdCleanup, cmdCompress, cmdContext, cmdCost, cmdCoverage, cmdExport, cmdImpact,
-  cmdImport, cmdIndex, cmdMemory, cmdSearch, cmdSymbols, cmdTools, cmdUsage, storageDiagnostics,
-} from './cli/data-commands.ts';
-import { cmdBrief, cmdExecution, cmdNext, cmdPlan, cmdRecover, cmdReport, cmdStatus, cmdTask, cmdVerify } from './cli/exec-commands.ts';
-import { runHook } from './cli/hooks.ts';
+import { flag, parse, readStdin } from './cli/args.ts';
+import { HOOK_EVENTS, hookPrelude, parsePayload, type HookOutcome } from './cli/hook-gate.ts';
 import { emit, type CommandResult } from './cli/output.ts';
-import { cmdStatuslineAdmin, renderFromStdin, statuslineDiagnostic } from './cli/statusline.ts';
-import { collectCapabilities, renderDoctor } from './observability/doctor.ts';
+
+// Command modules are imported on demand: every module a process loads costs Node type stripping,
+// and hooks/statusline run far more often than CLI commands (they need none of the command code).
+const loadApp = async (): Promise<typeof App> => (await import('./app.ts')).App;
+const execCommands = () => import('./cli/exec-commands.ts');
+const dataCommands = () => import('./cli/data-commands.ts');
+const doctorModule = () => import('./observability/doctor.ts');
 
 const PKG = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'package.json'), 'utf8')) as { version: string };
 
@@ -36,16 +35,41 @@ Other        checks · tools [--class c] · usage · export <dir> · import <mem
 
 type Handler = (app: App, argv: string[]) => CommandResult | Promise<CommandResult>;
 
-const WITH_APP: Record<string, Handler> = {
-  plan: cmdPlan, status: cmdStatus, next: cmdNext, brief: cmdBrief, task: cmdTask, verify: cmdVerify, execution: cmdExecution,
-  recover: cmdRecover, report: cmdReport, index: cmdIndex, search: cmdSearch, symbols: cmdSymbols, impact: cmdImpact,
-  coverage: cmdCoverage, context: cmdContext, checks: cmdChecks, compress: cmdCompress, artifact: cmdArtifact, memory: cmdMemory,
-  usage: cmdUsage, cost: cmdCost, tools: cmdTools, export: cmdExport, import: cmdImport, cleanup: cmdCleanup,
+/** Command → loader of its handler, so only that command's module graph is loaded. */
+const WITH_APP: Record<string, () => Promise<Handler>> = {
+  plan: async () => (await execCommands()).cmdPlan,
+  status: async () => (await execCommands()).cmdStatus,
+  next: async () => (await execCommands()).cmdNext,
+  brief: async () => (await execCommands()).cmdBrief,
+  task: async () => (await execCommands()).cmdTask,
+  verify: async () => (await execCommands()).cmdVerify,
+  execution: async () => (await execCommands()).cmdExecution,
+  recover: async () => (await execCommands()).cmdRecover,
+  report: async () => (await execCommands()).cmdReport,
+  index: async () => (await dataCommands()).cmdIndex,
+  search: async () => (await dataCommands()).cmdSearch,
+  symbols: async () => (await dataCommands()).cmdSymbols,
+  impact: async () => (await dataCommands()).cmdImpact,
+  coverage: async () => (await dataCommands()).cmdCoverage,
+  context: async () => (await dataCommands()).cmdContext,
+  checks: async () => (await dataCommands()).cmdChecks,
+  compress: async () => (await dataCommands()).cmdCompress,
+  artifact: async () => (await dataCommands()).cmdArtifact,
+  memory: async () => (await dataCommands()).cmdMemory,
+  usage: async () => (await dataCommands()).cmdUsage,
+  cost: async () => (await dataCommands()).cmdCost,
+  tools: async () => (await dataCommands()).cmdTools,
+  export: async () => (await dataCommands()).cmdExport,
+  import: async () => (await dataCommands()).cmdImport,
+  cleanup: async () => (await dataCommands()).cmdCleanup,
 };
 
 async function doctor(argv: string[]): Promise<CommandResult> {
   parse(argv, {});
   const root = findProjectRoot();
+  const [{ collectCapabilities, renderDoctor }, { statuslineDiagnostic }, { storageDiagnostics }, App] = await Promise.all([
+    doctorModule(), import('./cli/statusline.ts'), dataCommands(), loadApp(),
+  ]);
   const caps = await collectCapabilities(root);
   const extra = [statuslineDiagnostic(root)];
   const paths = projectPaths(root);
@@ -75,6 +99,7 @@ async function init(argv: string[]): Promise<CommandResult> {
   const p = parse(argv, { 'dry-run': { type: 'boolean' } });
   const root = findProjectRoot();
   const paths = projectPaths(root);
+  const { collectCapabilities, renderDoctor } = await doctorModule();
   const caps = await collectCapabilities(root);
   const exists = existsSync(paths.dataDir);
   const trusted = isInitialized(paths);
@@ -101,7 +126,7 @@ async function init(argv: string[]): Promise<CommandResult> {
     throw new KilamuError('UNTRUSTED_DATA_DIR', `${paths.dataDir} exists, is not empty and was not created by \`kilamu init\` for this user (it may have come with the repository or an archive). Move it aside (e.g. mv ${DATA_DIR_NAME} ${DATA_DIR_NAME}.untrusted) and run init again.`);
   }
   const warn = '';
-  App.open(root, { create: true }).close();
+  (await loadApp()).open(root, { create: true }).close();
   return { data: { root, initialized: true, capabilities: caps }, text: `Kilamu Code initialized in ${root}${warn}\n${notes.join('\n')}\nNext: kilamu index` };
 }
 
@@ -126,24 +151,39 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     if (cmd === 'hook') {
-      const out = await runHook(rest[0] ?? '');
+      const event = rest[0] ?? '';
+      if (!HOOK_EVENTS.has(event)) {
+        process.stderr.write(`kilamu: unknown hook event ${event}\n`);
+        return 1;
+      }
+      let out: HookOutcome;
+      try {
+        const raw = await readStdin(4 * 1024 * 1024);
+        // Most hook calls are no-ops (projects without Kilamu state): answer those without loading the hook modules.
+        out = hookPrelude(event, parsePayload(raw)) ?? (await (await import('./cli/hooks.ts')).runHook(event, raw, { preludeDone: true }));
+      } catch {
+        // A hook must never break the session (oversized or broken stdin, a failed import, ...).
+        return 0;
+      }
       if (out.stdout) process.stdout.write(out.stdout);
       if (out.stderr) process.stderr.write(`${out.stderr}\n`);
       return out.exitCode;
     }
     if (cmd === 'statusline') {
+      const { cmdStatuslineAdmin, renderFromStdin } = await import('./cli/statusline.ts');
       if (rest[0] === 'install' || rest[0] === 'uninstall') return emit(cmdStatuslineAdmin(findProjectRoot(), rest), json);
       process.stdout.write(`${await renderFromStdin()}\n`);
       return 0;
     }
     if (cmd === 'doctor') return emit(await doctor(rest), json);
     if (cmd === 'init') return emit(await init(rest), json);
-    if (cmd === 'config') return emit(cmdConfig(findProjectRoot(), rest), json);
-    const handler = WITH_APP[cmd];
-    if (!handler) {
+    if (cmd === 'config') return emit((await import('./cli/config-command.ts')).cmdConfig(findProjectRoot(), rest), json);
+    const load = Object.hasOwn(WITH_APP, cmd) ? WITH_APP[cmd] : undefined;
+    if (!load) {
       process.stderr.write(`kilamu: unknown command "${cmd}"\n\n${HELP}\n`);
       return 2;
     }
+    const [handler, App] = await Promise.all([load(), loadApp()]);
     const app = App.open();
     try {
       return emit(await handler(app, rest), json);
