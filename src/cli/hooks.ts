@@ -40,6 +40,22 @@ function exportSessionEnv(sid: string): void {
   }
 }
 
+/**
+ * Injected at session start when no execution is ACTIVE (config `hints.sessionStart`).
+ * In the 70-trial A/B benchmark the model never invoked a Kilamu skill on its own (0/35),
+ * so the always-on layer was pure overhead; this names the skills and when NOT to use them.
+ */
+export const ENGAGEMENT_HINT =
+  '[Kilamu Code] Kilamu is set up in this project. Before starting work with two or more distinct deliverables, ' +
+  'cross-module changes or a migration, invoke the `kilamu-code:orchestrate` skill: it plans tasks, picks single/subagent/team ' +
+  'execution and only reports work done after `kilamu verify`. For a failing test or error, use `kilamu-code:investigate`; ' +
+  'for "what is affected if X changes", use `kilamu-code:understand-codebase`. Skip Kilamu for small single-file edits.';
+
+const additionalContext = (text: string): HookOutcome => ({
+  stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }),
+  exitCode: 0,
+});
+
 export async function sessionStart(app: CoreApp, p: Payload): Promise<HookOutcome> {
   const sid = s(p.session_id);
   if (sid) {
@@ -49,7 +65,11 @@ export async function sessionStart(app: CoreApp, p: Payload): Promise<HookOutcom
   }
   const source = s(p.source) ?? 'startup';
   const active = app.executions.listExecutions({ status: 'ACTIVE', limit: 10 });
-  if (!active.length) return { exitCode: 0 };
+  if (!active.length) {
+    if (!app.rt.config.hints.sessionStart) return { exitCode: 0 };
+    app.events.emit('hook.session_start', { source, hint: true }, {});
+    return additionalContext(ENGAGEMENT_HINT);
+  }
   // New process (startup/resume): agents from the previous process are gone → reconcile.
   // compact/clear/fork keep the process; only re-orient.
   let recon: ReconcileReport | null = null;
@@ -67,7 +87,7 @@ export async function sessionStart(app: CoreApp, p: Payload): Promise<HookOutcom
   let text = orientation(app.executions.summary(active[0]!.id), recon);
   if (active.length > 1) text += `\n(${active.length - 1} other ACTIVE execution(s): kilamu execution list)`;
   app.events.emit('hook.session_start', { source, reconciled: recon?.reconciled.length ?? 0 }, { executionId: active[0]!.id });
-  return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }), exitCode: 0 };
+  return additionalContext(text);
 }
 
 export function preCompact(app: CoreApp, p: Payload): HookOutcome {

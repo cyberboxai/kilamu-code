@@ -4,6 +4,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **SessionStart engagement hint (ADR-016).** In an initialised project with no active execution, Kilamu tells the model when to use `orchestrate`, `investigate` and `understand-codebase`, and when not to. It is about 120 tokens, on by default, and switched off with `kilamu config set hints.sessionStart false`. Its effect is not yet benchmarked.
 - **Knowledge graph: Prisma, TypeORM and ActiveRecord.**
   - Prisma: a new `prisma` language and extractor (models, `@map`/`@@map`, `@relation` foreign keys).
   - TypeORM: `@Entity` mapping in the TS/JS extractor, which moves to parser version 2 (re-indexes TS/JS).
