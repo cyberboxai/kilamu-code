@@ -164,3 +164,46 @@ describe('neighbors', () => {
     rt.close();
   });
 });
+
+describe('impact across Prisma, TypeORM and Rails stacks', () => {
+  let rt: Runtime;
+  let kg: KnowledgeGraph;
+  let cleanup: () => void;
+  beforeAll(async () => {
+    const p = tempProject({
+      'prisma/schema.prisma': [
+        'model Account {', '  id        Int        @id', '  customers Customer[]', '  @@map("accounts")', '}', '',
+        'model Customer {', '  id        Int     @id', '  accountId Int     @map("account_id")',
+        '  account   Account @relation(fields: [accountId], references: [id])', '  @@map("customers")', '}', '',
+      ].join('\n'),
+      'src/entities/invoice.entity.ts': [
+        "import { Entity, PrimaryGeneratedColumn, ManyToOne, JoinColumn } from 'typeorm';",
+        '@Entity()', 'export class Invoice {', '  @PrimaryGeneratedColumn() id!: number;', '',
+        '  @ManyToOne(() => Account)', "  @JoinColumn({ name: 'account_id' })", '  account!: Account;', '}', '',
+      ].join('\n'),
+      'db/schema.rb': [
+        'ActiveRecord::Schema[7.1].define(version: 1) do', '  create_table "orders", force: :cascade do |t|',
+        '    t.references "account", null: false, foreign_key: true', '  end', 'end', '',
+      ].join('\n'),
+      'app/models/order.rb': ['class Order < ApplicationRecord', '  belongs_to :account', 'end', ''].join('\n'),
+    });
+    cleanup = p.cleanup;
+    rt = memoryRuntime(p.root);
+    await new Indexer(rt).index();
+    kg = new KnowledgeGraph(rt.db);
+  });
+  afterAll(() => {
+    rt.close();
+    cleanup();
+  });
+
+  it('seeds every stack\'s account_id column and orders schema files before models', () => {
+    const report = kg.impact('account_id');
+    expect(report.seeds).toEqual(expect.arrayContaining(['column:customers.account_id', 'column:invoice.account_id', 'column:orders.account_id']));
+    const paths = (layer: string) => report.layers.find((l) => l.layer === layer)?.entries.map((e) => e.path) ?? [];
+    expect(paths('database')).toEqual(expect.arrayContaining(['prisma/schema.prisma', 'db/schema.rb']));
+    expect(paths('model')).toEqual(expect.arrayContaining(['app/models/order.rb', 'src/entities/invoice.entity.ts']));
+    const layers = report.layers.map((l) => l.layer);
+    expect(layers.indexOf('database')).toBeLessThan(layers.indexOf('model'));
+  });
+});

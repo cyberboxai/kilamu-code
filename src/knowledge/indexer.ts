@@ -39,6 +39,15 @@ export interface IndexOptions {
 
 /** Confidence that marks cross-layer identifier → SQL column edges (and only those). */
 export const LINK_CONFIDENCE = 0.35;
+
+/**
+ * Files that define database columns (SQL DDL, Prisma schemas, Rails `db/schema.rb` and migrations).
+ * They are indexed before code so cross-layer linking sees every column in the same run.
+ */
+export function definesSchema(rel: string): boolean {
+  const lang = detectLanguage(rel);
+  return lang === 'sql' || lang === 'prisma' || /(?:^|\/)db\/(?:schema\.rb|migrate\/[^/]+\.rb)$/.test(rel);
+}
 const LINK_MIN_LENGTH = 4;
 const LINK_MAX_PER_FILE = 200;
 /** Column names too generic to link by bare identifier match. */
@@ -154,12 +163,12 @@ export class Indexer {
     const known = new Set(walk.files.map((f) => f.rel));
     const ctx: ExtractContext = { fileExists: (rel) => known.has(rel) };
 
-    // Removals first and SQL first: the column set is final before any code file is linked.
+    // Removals first and schema sources first: the column set is final before any code file is linked.
     const current = new Set(files.map((f) => f.rel));
     const gone = [...stored.keys()].filter((rel) => inScope(rel) && !current.has(rel));
     this.removePaths(gone);
     stats.removed = gone.length;
-    const ordered = [...files.filter((f) => detectLanguage(f.rel) === 'sql'), ...files.filter((f) => detectLanguage(f.rel) !== 'sql')];
+    const ordered = [...files.filter((f) => definesSchema(f.rel)), ...files.filter((f) => !definesSchema(f.rel))];
 
     const pending: FileWrite[] = [];
     const linked = new Set<string>();
@@ -176,7 +185,9 @@ export class Indexer {
       if (write.row.status === 'INDEXED') stats.indexed++;
       else if (write.row.status === 'ERROR') stats.errors++;
       else stats.skipped++;
-      if (write.text !== undefined && write.row.status === 'INDEXED' && CODE_LANGUAGES.has(language)) {
+      // Schema sources define columns rather than use them; linking them would also freeze the column
+      // index before the remaining schema files (e.g. a Prisma schema after db/schema.rb) are written.
+      if (write.text !== undefined && write.row.status === 'INDEXED' && CODE_LANGUAGES.has(language) && !definesSchema(f.rel)) {
         if (!columns) {
           this.flush(pending.splice(0));
           columns = this.columnIndex();
@@ -330,7 +341,7 @@ export class Indexer {
     const columns = this.columnIndex();
     const langs = [...CODE_LANGUAGES];
     const targets = (this.db.prepare(`SELECT path FROM files WHERE status = 'INDEXED' AND language IN (${langs.map(() => '?').join(',')}) ORDER BY path`)
-      .all(...langs) as Array<{ path: string }>).map((r) => r.path).filter((p) => !alreadyLinked.has(p));
+      .all(...langs) as Array<{ path: string }>).map((r) => r.path).filter((p) => !alreadyLinked.has(p) && !definesSchema(p));
     for (let i = 0; i < targets.length; i += FLUSH_EVERY) {
       const batch = targets.slice(i, i + FLUSH_EVERY);
       const edges = batch.flatMap((rel) => {

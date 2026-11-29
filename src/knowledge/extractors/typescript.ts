@@ -8,9 +8,12 @@ import {
  * TypeScript / JavaScript (ts, tsx, js, jsx, mjs, cjs) regex extractor.
  * Best effort: declarations are matched per line after blanking comments;
  * method detection relies on brace depth and may miss unusual formatting.
+ * TypeORM entities (`@Entity` classes) are mapped to table/column nodes at ORM
+ * confidence, following TypeORM's DefaultNamingStrategy (table = snake_case class
+ * name, column = property name, join column = `<relation>Id`) unless names are given.
  */
 export const PARSER_NAME = 'ts-js-regex';
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
 
 const ID = '[A-Za-z_$][\\w$]*';
 const FUNC_RE = new RegExp(`^(export\\s+)?(default\\s+)?(?:declare\\s+)?(?:async\\s+)?function\\s*\\*?\\s*(${ID})`);
@@ -178,6 +181,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     const t = typeTarget(h.base, rel, local, importedFrom);
     b.edge(symbolRef(rel, h.name), h.rel, t.ref, h.line, t.confidence);
   }
+  if (code.includes('@Entity')) typeormEntities(b, rel, lines, classes);
   for (const r of code.matchAll(ROUTE_RE)) {
     const method = r[2]!.toUpperCase();
     const name = `${method} ${r[4]!}`;
@@ -186,4 +190,112 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     b.edge(fileRef(rel), 'DEFINES', `endpoint:${name}`, ln, CONF.endpoint);
   }
   return b.result();
+}
+
+const ENTITY_RE = /@Entity\s*\(([^)]*)\)/;
+const COLUMN_DECORATOR_RE = /@(Column|PrimaryColumn|PrimaryGeneratedColumn|CreateDateColumn|UpdateDateColumn|DeleteDateColumn|VersionColumn|ObjectIdColumn)\s*\(([^)]*)\)/;
+const RELATION_DECORATOR_RE = /@(ManyToOne|OneToOne|OneToMany|ManyToMany)\s*\(\s*(?:\(\s*\)\s*=>\s*)?(\w+)/;
+const JOIN_COLUMN_RE = /@JoinColumn\s*\(([^)]*)\)/;
+const PROPERTY_RE = new RegExp(`^(?:(?:public|private|protected|readonly|declare|override)\\s+)*(${ID})[?!]?\\s*:`);
+const NAME_OPTION_RE = /\bname\s*:\s*['"`]([^'"`]+)['"`]/;
+
+/** TypeORM DefaultNamingStrategy table name: `OrderItem` → `order_item`. */
+export function typeormTable(className: string): string {
+  return className.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase();
+}
+
+/** Parenthesis balance of a line (strings and comments are already blanked or harmless here). */
+const parenBalance = (s: string): number => (s.match(/\(/g)?.length ?? 0) - (s.match(/\)/g)?.length ?? 0);
+
+/** Lines with multi-line decorator arguments (`@Column({` … `})`) joined into one logical line. */
+function logicalDecoratorLines(lines: string[]): Array<{ text: string; line: number }> {
+  const out: Array<{ text: string; line: number }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    let text = lines[i]!.trim();
+    const line = i + 1;
+    if (text.startsWith('@')) {
+      let depth = parenBalance(text);
+      while (depth > 0 && i + 1 < lines.length) {
+        const next = lines[++i]!.trim();
+        text += ` ${next}`;
+        depth += parenBalance(next);
+      }
+    }
+    out.push({ text, line });
+  }
+  return out;
+}
+
+/** Map `@Entity` classes to table/column/foreign-key edges (ORM confidence: naming strategies can be customised). */
+function typeormEntities(b: ResultBuilder, rel: string, lines: string[], classes: ClassScope[]): void {
+  const logical = logicalDecoratorLines(lines);
+  let entityArgs: string | null = null;
+  for (let i = 0; i < logical.length; i++) {
+    const { text: t, line: classLine } = logical[i]!;
+    const em = ENTITY_RE.exec(t);
+    if (em) {
+      entityArgs = em[1]!;
+      if (!/\bclass\s/.test(t)) continue;
+    }
+    if (entityArgs === null || !t) continue;
+    const cm = CLASS_RE.exec(t.replace(/^(?:@\w+(?:\s*\([^)]*\))?\s*)+/, ''));
+    if (!cm) continue;
+    const cls = classes.find((c) => c.name === cm[2]);
+    const explicit = /^\s*['"`]([^'"`]+)['"`]/.exec(entityArgs) ?? NAME_OPTION_RE.exec(entityArgs);
+    const table = (explicit ? explicit[1]! : typeormTable(cm[2]!)).toLowerCase();
+    entityArgs = null;
+    if (!cls) continue;
+    const src = symbolRef(rel, cls.name);
+    b.edge(src, 'READS', `table:${table}`, classLine, CONF.orm);
+    let pending: string[] = [];
+    for (let j = i + 1; j < logical.length && logical[j]!.line < cls.endLine; j++) {
+      let { text: line } = logical[j]!;
+      const ln = logical[j]!.line;
+      if (!line) continue;
+      // Collect decorators (possibly several per line) until the property they decorate.
+      while (line.startsWith('@')) {
+        const end = decoratorEnd(line);
+        pending.push(line.slice(0, end));
+        line = line.slice(end).trim();
+      }
+      if (!line) continue;
+      const prop = PROPERTY_RE.exec(line);
+      if (!prop || pending.length === 0) {
+        pending = [];
+        continue;
+      }
+      const decorators = pending.join(' ');
+      pending = [];
+      const col = COLUMN_DECORATOR_RE.exec(decorators);
+      const relation = RELATION_DECORATOR_RE.exec(decorators);
+      if (col) {
+        const named = NAME_OPTION_RE.exec(col[2]!);
+        const column = (named ? named[1]! : prop[1]!).toLowerCase();
+        b.edge(src, 'READS', `column:${table}.${column}`, ln, CONF.orm);
+      } else if (relation && (relation[1] === 'ManyToOne' || (relation[1] === 'OneToOne' && JOIN_COLUMN_RE.test(decorators)))) {
+        // The owning side holds the join column; OneToMany/ManyToMany hold none on this table.
+        const join = JOIN_COLUMN_RE.exec(decorators);
+        const named = join ? NAME_OPTION_RE.exec(join[1]!) : null;
+        const column = (named ? named[1]! : `${prop[1]!}Id`).toLowerCase();
+        const ref = /referencedColumnName\s*:\s*['"`](\w+)['"`]/.exec(join?.[1] ?? '');
+        const target = typeormTable(relation[2]!);
+        b.edge(src, 'READS', `column:${table}.${column}`, ln, CONF.orm);
+        b.edge(`column:${table}.${column}`, 'REFERENCES', ref ? `column:${target}.${ref[1]!.toLowerCase()}` : `table:${target}`, ln, CONF.orm);
+      }
+    }
+  }
+}
+
+/** Index just past a leading `@Name(...)` / `@Name` decorator, balancing parentheses. */
+function decoratorEnd(line: string): number {
+  const m = /^@[\w.]+/.exec(line);
+  let i = m ? m[0].length : 1;
+  while (line[i] === ' ') i++;
+  if (line[i] !== '(') return m ? m[0].length : line.length;
+  let depth = 0;
+  for (; i < line.length; i++) {
+    if (line[i] === '(') depth++;
+    else if (line[i] === ')' && --depth === 0) return i + 1;
+  }
+  return line.length;
 }
