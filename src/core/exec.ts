@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { KilamuError } from './errors.ts';
 
 /**
@@ -70,11 +72,28 @@ export function parseCommand(command: string): string[] {
   return argv;
 }
 
+/**
+ * Windows: `npm`/`npx` are `.cmd` shims, which Node only starts through a shell
+ * (CVE-2024-27980). Run npm's own CLI script with the current Node instead, so
+ * commands still never touch a shell. Other argv pass through unchanged; any
+ * other `.cmd`/`.bat` program fails to spawn and gets an explanatory error.
+ */
+export function windowsArgv(argv: string[], env: { platform: NodeJS.Platform; execPath: string; exists: (p: string) => boolean }): string[] {
+  if (env.platform !== 'win32' || argv.length === 0) return argv;
+  const tool = /^(npm|npx)(?:\.cmd)?$/i.exec(argv[0]!)?.[1]?.toLowerCase();
+  if (!tool) return argv;
+  const cli = join(dirname(env.execPath), 'node_modules', 'npm', 'bin', `${tool}-cli.js`);
+  return env.exists(cli) ? [env.execPath, cli, ...argv.slice(1)] : argv;
+}
+
+const WINDOWS_SHIM_HINT = ' (on Windows, .cmd/.bat programs cannot run without a shell, and Kilamu never uses one: '
+  + 'npm and npx are supported through node; use an .exe or `node <script>` for other tools)';
+
 export function run(argv: string[], opts: ExecOptions): Promise<ExecResult> {
   const timeoutMs = opts.timeoutMs ?? 10 * 60_000;
   const maxBytes = opts.maxOutputBytes ?? 8 * 1024 * 1024;
-  const [cmd, ...args] = argv;
-  if (!cmd) throw new KilamuError('UNSAFE_COMMAND', 'Empty argv');
+  if (argv.length === 0 || !argv[0]) throw new KilamuError('UNSAFE_COMMAND', 'Empty argv');
+  const [cmd, ...args] = windowsArgv(argv, { platform: process.platform, execPath: process.execPath, exists: existsSync }) as [string, ...string[]];
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new KilamuError('USAGE', 'timeout must be a positive number');
   const started = Date.now();
   const posix = process.platform !== 'win32';
@@ -127,7 +146,9 @@ export function run(argv: string[], opts: ExecOptions): Promise<ExecResult> {
         timedOut,
         durationMs: Date.now() - started,
         stdout: Buffer.concat(out).toString('utf8'),
-        stderr: spawnError ? `${Buffer.concat(err).toString('utf8')}${spawnError.message}` : Buffer.concat(err).toString('utf8'),
+        stderr: spawnError
+          ? `${Buffer.concat(err).toString('utf8')}${spawnError.message}${process.platform === 'win32' ? WINDOWS_SHIM_HINT : ''}`
+          : Buffer.concat(err).toString('utf8'),
         truncated,
       });
     };
