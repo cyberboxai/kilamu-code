@@ -16,7 +16,7 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Task state machine with VERIFIED reachable only through the engine
 - ✅ Verification engine: policy-checked commands, file checks, artifacts, attestations
 - ✅ CLI (`bin/kilamu`), diagnostics (`doctor`), init with trust
-- 🟡 Natural-language orchestration through the skill. CLI path verified; autonomous model-driven run not executed.
+- ✅ Orchestration through the skill, driven by a model end-to-end (live headless run, 2026-11-29: 4/4 tasks VERIFIED, execution COMPLETED)
 
 ## Phase 2: Context intelligence ✅ / 🟡
 - ✅ Incremental project index (files, symbols, edges, FTS5)
@@ -24,7 +24,7 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Artifacts, output compression, line-range retrieval
 - ✅ Persistent memory with validation, staleness and promotion
 - 🟡 Duplicate-read tracking: opt-in Read hook records reads and `kilamu usage` reports repeats (ADR-017). Not observed live; acting on duplicates waits for data
-- 🟡 PostToolUse automatic compression: opt-in, not exercised live
+- ✅ PostToolUse automatic compression: opt-in; applied live after fixing the Bash output shape; output at Claude Code's 30,000-character cap is left to Claude Code
 
 ## Phase 3: Cost intelligence ✅
 Kilamu makes no cost-saving claim. These features measure and bound spend; they do not reduce it.
@@ -64,7 +64,7 @@ Kilamu makes no cost-saving claim. These features measure and bound spend; they 
 
 ## Next up (priority order)
 1. Tree-sitter parsers for TS/JS and Python, downloaded on first use with pinned hashes; the regex extractors stay as the fallback (ADR-019).
-2. Headless live checks (small paid `claude -p` runs): the orchestrate skill driven by a model end-to-end, PostToolUse compression of Bash output, and SessionEnd.
+2. SUBAGENT mode is chosen but not followed: in the live run the model did all four tasks itself. Make the orchestrate skill's SUBAGENT instructions concrete (one Agent call per independent task, with its brief), then re-check live.
 3. Sensitive-path checks on the resolved path as well as the named one, in context packs and memory sources (follow-up from the PR #13 security review).
 4. Manual checks in an interactive session (not possible headless):
    - TEAM mode with Agent Teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`): a plan with two independent writers forms a team, and the TaskCompleted gate blocks an unverified task.

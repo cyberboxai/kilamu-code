@@ -26,6 +26,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
 
 ### Fixed
+- **PostToolUse compression never applied.** Claude Code accepts a replacement for Bash output only in Bash's own shape (`stdout`, `stderr`, `interrupted`, `isImage`) and silently ignored the plain string Kilamu sent. Found by a live headless check, fixed and re-verified live. Output at Claude Code's read-back cap (30,000 characters by default) is no longer replaced: the hook sees only its head, and Claude Code keeps the full output in a file.
 - **Start-up time (ADR-018).** Every `kilamu` process used to load nearly the whole CLI, taking about 1.3 s. Now:
   - hooks use a lighter `CoreApp`, and commands load on demand;
   - in a project without Kilamu, hooks finish without loading the hook modules;

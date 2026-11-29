@@ -63,7 +63,8 @@ Each decision is listed with its context, choice, rationale and consequences. Su
 
 ## ADR-011: PostToolUse compression is opt-in and gated in shell
 - **Decision.** `context.compressToolOutput` defaults to false. When it is off, the hook script exits before Node starts, using a `grep` on the project config, so normal Bash calls pay roughly 2 ms.
-- **Rationale.** Rewriting tool output changes what Claude sees. That should be a deliberate choice, and the live behaviour of `updatedToolOutput` for Bash has not yet been exercised. Agents get the same benefit explicitly through `<cmd> | kilamu compress`.
+- **Rationale.** Rewriting tool output changes what Claude sees. That should be a deliberate choice. Agents get the same benefit explicitly through `<cmd> | kilamu compress`.
+- **Live check (2026-11-29).** The replacement must be Bash's output object, not a string (fixed). Output at Claude Code's read-back cap is left alone, because the hook sees only its head and Claude Code keeps the full output in a file.
 
 ## ADR-012: Development team shape
 - **Decision.**
