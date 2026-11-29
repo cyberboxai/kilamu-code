@@ -21,8 +21,8 @@
 ## Parsers (0.1.0: heuristic; see `kilamu coverage`)
 | Family | Extracts | Confidence class |
 |---|---|---|
-| TS/JS/TSX/JSX | functions, classes, interfaces, types, exported consts, methods, imports/require (resolved to files), extends/implements, Express/Koa routes, TypeORM `@Entity` tables, columns and owning-side join columns (DefaultNamingStrategy) | structural-heuristic |
-| Python | def/class, bases, imports (resolved), FastAPI/Flask/Django routes, Django/SQLAlchemy columns | structural-heuristic |
+| TS/JS/TSX/JSX | functions, classes, interfaces, types, exported consts, methods, imports/require (resolved to files), extends/implements, Express/Koa routes, TypeORM `@Entity` tables, columns and owning-side join columns (DefaultNamingStrategy), CALLS edges | structural-heuristic |
+| Python | def/class, bases, imports (resolved), FastAPI/Flask/Django routes, Django/SQLAlchemy columns, CALLS edges | structural-heuristic |
 | Go, Rust, Java/Kotlin, C/C++, C# | top-level types, functions, imports. Java/Kotlin also map JPA/Hibernate `@Entity` classes at ORM confidence. Names come from top-level `@Table`, `@Entity`, `@Column` and `@JoinColumn` arguments, or from the declaration, through Spring Boot's physical snake_case naming. Covered: fields declared directly in the class body (not in methods, nested classes or companion objects); Kotlin primary-constructor properties; owning `@ManyToOne`/`@OneToOne` join columns (`<field>_<target @Id>`); SINGLE_TABLE inheritance within a file. Skipped: `@Transient`, `@OneToMany`, `@ManyToMany`, `@Embedded`, static fields and computed Kotlin properties | structural-heuristic |
 | SQL | CREATE TABLE/columns, FOREIGN KEY/REFERENCES, ALTER TABLE ADD COLUMN (MIGRATES_TO), CREATE INDEX/VIEW | structural-heuristic |
 | Prisma (`*.prisma`) | models → tables (`@@map`), scalar fields → columns (`@map`, scalar lists included), `@relation(fields, references)` → foreign keys, enums; schema confidence (the Prisma schema *is* the DB schema) | structural-heuristic |
@@ -34,6 +34,19 @@
 | Others | full-text only | text-only |
 
 Every heuristic edge has confidence < 1. **Kilamu does not claim semantic understanding.** Tree-sitter parsing is on the roadmap.
+
+### Call graph (TS/JS and Python)
+`symbol CALLS symbol` edges run from a function or method to each callee that resolves. Only resolved calls are emitted, so the graph under-reports rather than invents edges.
+- `foo()` resolves to a file-level function or class, or to a named import. Confidence is 0.85, the same as resolved inheritance. A function or class nested inside another function is not file-level: calls to it resolve nowhere, and inside its parent it shadows an import of the same name.
+- `this.foo()`, `self.foo()` and `cls.foo()` resolve to a method of the caller's own class.
+- `ns.foo()` resolves through a namespace or module import (`import * as ns`, `import a.b as ns`), or to a local `ns.foo` method.
+- `new Foo()` and `Foo()` link to the class.
+- Not resolved: chained calls (`a.b.c()`), calls on other receivers, default imports, generic calls written `foo<T>()`, and calls inside constructors.
+- Not read as calls: text in strings (including nested template literals), comments and JSX text. Object-literal, class-expression and type-literal members (`sum(x) {`, `sum(): T`) and re-exports are not read as calls either.
+- Imported targets are not checked against the other file. A call through a barrel (`index.ts` re-exporting) points at the barrel's name, not at the definition.
+- A call inside a nested function is attributed to the innermost function. Recursion and repeated calls to the same callee add nothing.
+
+Impact analysis follows CALLS in reverse, from a callee to its callers. At 0.85, a direct caller in another file (1 × 0.85) outranks a file that only imports the callee's file (0.8 × 0.9 = 0.72). Context packs do not use CALLS yet: they follow file-level IMPORTS and REFERENCES only.
 
 ### Cross-layer linking
 Schema sources are indexed first: SQL, Prisma schemas, Rails schema snapshots and migrations, Laravel migrations. Then identifiers in code files are matched against known column names. Rails migrations are linked too, but only after all schema sources are in, so they never freeze an incomplete column set. Schema snapshots are not linked. Matching is snake-case-normalised, so `customerId` matches `customer_id`. Only names of at least 4 characters are considered, and a stoplist excludes generic names such as `name` and `status`. Each match yields `file REFERENCES column` at confidence 0.35.

@@ -1,0 +1,207 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ExtractResult } from '../../../src/knowledge/extractors/common.ts';
+import { CALL_CONF, blankQuotedStrings } from '../../../src/knowledge/extractors/calls.ts';
+import * as jvm from '../../../src/knowledge/extractors/jvm.ts';
+import * as python from '../../../src/knowledge/extractors/python.ts';
+import * as ts from '../../../src/knowledge/extractors/typescript.ts';
+import { Indexer } from '../../../src/knowledge/indexer.ts';
+import { KnowledgeGraph } from '../../../src/knowledge/query.ts';
+import { memoryRuntime, tempProject } from './helpers.ts';
+
+const calls = (r: ExtractResult) => r.edges.filter((e) => e.rel === 'CALLS').map((e) => `${e.src} -> ${e.dst} @${e.line}`).sort();
+const exists = (files: string[]) => ({ fileExists: (rel: string) => files.includes(rel) });
+
+describe('call graph: TypeScript / JavaScript', () => {
+  it('resolves local, named-import, namespace, this.method and new Class calls only', () => {
+    const r = ts.extract('src/orders.ts', [
+      "import { charge } from './billing';", "import * as audit from './audit';", "import fmt from './fmt';",
+      'export function total(items) {', '  return sum(items) + charge(items) + fmt(items);', '}',
+      'function sum(xs) { return xs.length ? sum(xs.slice(1)) : 0; }',
+      'export class OrderService {', '  place(o) {',
+      "    // place(o) total(o) in a comment", "    const s = 'total(o)';",
+      '    audit.log(o);', '    this.validate(o);', '    this.unknown(o);', '    other.total(o);', '    return new Receipt(total(o), total(o));',
+      '  }', '  validate(o) { return o; }', '}',
+      'class Receipt {}', '',
+    ].join('\n'), exists(['src/billing.ts', 'src/audit.ts', 'src/fmt.ts']));
+    expect(calls(r)).toEqual([
+      'symbol:src/orders.ts#OrderService.place -> symbol:src/audit.ts#log @12',
+      'symbol:src/orders.ts#OrderService.place -> symbol:src/orders.ts#OrderService.validate @13',
+      'symbol:src/orders.ts#OrderService.place -> symbol:src/orders.ts#Receipt @16',
+      'symbol:src/orders.ts#OrderService.place -> symbol:src/orders.ts#total @16',
+      'symbol:src/orders.ts#total -> symbol:src/billing.ts#charge @5',
+      'symbol:src/orders.ts#total -> symbol:src/orders.ts#sum @5',
+    ]);
+    // Heuristic: below definition confidence; default import (fmt), recursion, comments and strings add nothing.
+    for (const e of r.edges.filter((x) => x.rel === 'CALLS')) expect(e.confidence).toBeLessThanOrEqual(CALL_CONF.local);
+  });
+
+  it('attributes calls in nested functions to the innermost function; nested names do not resolve', () => {
+    const r = ts.extract('src/a.ts', [
+      'function helper() {}', 'function outer() {', '  function inner() { helper(); }', '  return inner();', '}', '',
+    ].join('\n'));
+    expect(calls(r)).toEqual(['symbol:src/a.ts#inner -> symbol:src/a.ts#helper @3']);
+  });
+});
+
+describe('call graph review regressions (TS/JS)', () => {
+  const tsCalls = (rel: string, lines: string[], files: string[] = []) => calls(ts.extract(rel, [...lines, ''].join('\n'), exists(files)));
+
+  it('H1: a nested function neither becomes file-level nor lets an import leak into its parent', () => {
+    expect(tsCalls('src/t.ts', [
+      "import { validate } from './rules';", 'function a(x) {', '  function validate(y) { return !!y; }', '  return validate(x);', '}',
+      'export function b(x) {', '  return validate(x);', '}',
+    ], ['src/rules.ts'])).toEqual(['symbol:src/t.ts#b -> symbol:src/rules.ts#validate @7']);
+  });
+
+  it('H2: expression-bodied arrows end on their line without semicolons', () => {
+    expect(tsCalls('src/t.ts', [
+      "import { register } from './registry'", 'export const double = (x) => x * 2', 'register(double)', 'setup()', 'function setup() {', '  return 1', '}',
+    ], ['src/registry.ts'])).toEqual([]);
+    const r = ts.extract('src/c.ts', ["import { Get } from './nest'", 'export class Ctl {', '  handler = (x) => x + 1', "  @Get('/a')", '  find() { return 1 }', '}', ''].join('\n'), exists(['src/nest.ts']));
+    expect(calls(r)).toEqual([]);
+    expect(r.symbols.find((x) => x.name === 'Ctl.handler')).toMatchObject({ lineStart: 3, lineEnd: 3 });
+  });
+
+  it('M1/M2/M3: object-literal, class-expression, type-literal and generator declarations are not calls', () => {
+    expect(tsCalls('src/t.ts', [
+      'function sum(x) { return x; }', 'function total(x) { return x; }',
+      'function make() {', '  return {', '    sum(x) { return x + 1; },', '    get total() { return 1; },', '    set total(v) { },', '  };', '}',
+      'function factory() {', '  return class {', '    sum(x) { return x; }', '    async total() { return 1; }', '  };', '}',
+      'function run(opts: { sum(x: number): number }) {', '  return opts;', '}',
+      'function run2() {', '  const o: { sum(): void; total(a: number): void } = null as any;', '  interface Local { sum(x: number): number }',
+      '  type T = { sum(x: number): void };', '  let g: ReturnType<typeof sum>;', '  return o;', '}',
+      'function outer() {', '  const g = function *sum() { yield 1; };', '  const h = function* sum() { yield 1; };', '  return g;', '}',
+      'function caller(c) {', '  return c ? sum(1) : total(2);', '}',
+    ])).toEqual(['symbol:src/t.ts#caller -> symbol:src/t.ts#sum @32', 'symbol:src/t.ts#caller -> symbol:src/t.ts#total @32']);
+  });
+
+  it('M4/M5: JSX text and nested template literals are not code', () => {
+    expect(tsCalls('src/Help.tsx', ['function sum(x) { return x; }', 'export function Help() {', '  return <p>Use sum(a, b) to add. {sum(1)}</p>;', '}']))
+      .toEqual(['symbol:src/Help.tsx#Help -> symbol:src/Help.tsx#sum @3']);
+    expect(tsCalls('src/t.ts', ['function total(x) { return x; }', 'function render(xs) {', '  return `<ul>${xs.map((x) => `<li>see total(${x}) below</li>`).join(\'\')}</ul>`;', '}']))
+      .toEqual([]);
+  });
+
+  it('M6: re-exports bind nothing locally; import aliases resolve to the exported name', () => {
+    expect(tsCalls('src/t.ts', [
+      "import { charge as bill } from './billing';", "export { refund } from './billing';", "export { fetchAll as fetch } from './http';",
+      'class A {', "  go() { bill(1); charge(2); refund(3); fetch('/x'); }", '}',
+    ], ['src/billing.ts', 'src/http.ts'])).toEqual(['symbol:src/t.ts#A.go -> symbol:src/billing.ts#charge @5']);
+  });
+});
+
+describe('call graph re-review regressions', () => {
+  const tsCalls = (rel: string, lines: string[], files: string[] = []) => calls(ts.extract(rel, [...lines, ''].join('\n'), exists(files)));
+
+  it('R1: a regex literal inside ${} does not swallow the rest of the file', () => {
+    const r = ts.extract('src/t.ts', ['function total(x) { return x; }', 'function esc(s) {', '  return `\'${s.replace(/\'/g, "\\\\\'")}\'`;', '}',
+      'function after(x) {', '  return total(x);', '}', ''].join('\n'));
+    expect(r.symbols.find((x) => x.name === 'esc')).toMatchObject({ lineStart: 2, lineEnd: 4 });
+    expect(calls(r)).toEqual(['symbol:src/t.ts#after -> symbol:src/t.ts#total @6']);
+    // A backtick inside a regex in an interpolation, as in vitest's own sources.
+    const v = ts.extract('src/v.ts', ['function a(s) {', '  return `x${s.replace(/`/g, "\\\\`")}y`;', '}', 'function b() {', '  return a(1);', '}', ''].join('\n'));
+    expect(v.symbols.find((x) => x.name === 'a')).toMatchObject({ lineStart: 1, lineEnd: 3 });
+    expect(calls(v)).toEqual(['symbol:src/v.ts#b -> symbol:src/v.ts#a @5']);
+  });
+
+  it('R1: Kotlin backtick identifiers are not templates', () => {
+    const r = jvm.extract('src/test/kotlin/GreeterTest.kt', ['class GreeterTest {', '  fun `handles ${ open brace`() {}', '}', 'class Other {', '  fun run() {}', '}', ''].join('\n'));
+    expect(r.symbols.find((x) => x.name === 'GreeterTest')).toMatchObject({ lineStart: 1, lineEnd: 3 });
+    expect(r.symbols.some((x) => x.name === 'Other.run')).toBe(true);
+  });
+
+  it('R3: expression-bodied arrows that span lines end where their expression ends', () => {
+    const r = ts.extract('src/t.ts', ["import { connect } from './registry'", 'export const double = (x) =>', '  x * 2', 'connect()',
+      'export const fmt = (x) => format(', '  x,', ')', 'connect()', 'function format(x) {', '  return x', '}', ''].join('\n'), exists(['src/registry.ts']));
+    expect(r.symbols.find((x) => x.name === 'double')).toMatchObject({ lineStart: 2, lineEnd: 3 });
+    expect(r.symbols.find((x) => x.name === 'fmt')).toMatchObject({ lineStart: 5, lineEnd: 7 });
+    expect(calls(r)).toEqual(['symbol:src/t.ts#fmt -> symbol:src/t.ts#format @5']);
+  });
+
+  it('third pass: a regex literal with an open bracket does not extend an arrow past its semicolon', () => {
+    const r = ts.extract('src/t.ts', ["import { connect } from './registry';", "const removeBrackets = (v) => v.replace(/[<[].+/, '').trim();", 'connect();',
+      'const SQUARE = /\\[([^\\]]+)\\]/g;', 'class C {', '  getImports = (id) => this.imports.get(id);', '}', ''].join('\n'), exists(['src/registry.ts']));
+    expect(r.symbols.find((x) => x.name === 'removeBrackets')).toMatchObject({ lineStart: 2, lineEnd: 2 });
+    expect(r.symbols.find((x) => x.name === 'C.getImports')).toMatchObject({ lineStart: 6, lineEnd: 6 });
+    expect(calls(r)).toEqual([]);
+  });
+
+  it('R4/R5: multi-line JSX text and multi-line member parameters are not calls', () => {
+    expect(tsCalls('src/Help.tsx', ['function sum(x) { return x; }', 'export function Help() {', '  return (', '    <p>', '      Use sum(a, b) to add numbers.', '    </p>', '  );', '}'])).toEqual([]);
+    expect(tsCalls('src/t.ts', ['function sum(x) { return x; }', 'function make() {', '  return {', '    sum(', '      x,', '    ) { return x; },', '  };', '}'])).toEqual([]);
+    // Comparisons are not tags: the call after them still counts.
+    expect(tsCalls('src/c.tsx', ['function sum(x) { return x; }', 'export function f(a, b, c, d) {', '  if (a < b && c > d) sum(1);', '}']))
+      .toEqual(['symbol:src/c.tsx#f -> symbol:src/c.tsx#sum @3']);
+  });
+});
+
+describe('call graph: Python', () => {
+  it('resolves self/cls methods, from-imports and module imports; ignores strings', () => {
+    const r = python.extract('app/services/orders.py', [
+      'from app.billing import charge', 'import app.audit as audit', '',
+      'def total(items):', '    return charge(items) + _sum(items)', '',
+      'def _sum(xs):', '    return len(xs)', '',
+      'class OrderService:', '    def place(self, o):', "        print('total(o)')", '        audit.log(o)', '        self.validate(o)',
+      '        return Receipt(total(o))', '', '    def validate(self, o):', '        return o', '',
+      'class Receipt:', '    pass', '',
+    ].join('\n'), exists(['app/billing.py', 'app/audit.py']));
+    expect(calls(r)).toEqual([
+      'symbol:app/services/orders.py#OrderService.place -> symbol:app/audit.py#log @13',
+      'symbol:app/services/orders.py#OrderService.place -> symbol:app/services/orders.py#OrderService.validate @14',
+      'symbol:app/services/orders.py#OrderService.place -> symbol:app/services/orders.py#Receipt @15',
+      'symbol:app/services/orders.py#OrderService.place -> symbol:app/services/orders.py#total @15',
+      'symbol:app/services/orders.py#total -> symbol:app/billing.py#charge @5',
+      'symbol:app/services/orders.py#total -> symbol:app/services/orders.py#_sum @5',
+    ]);
+  });
+
+  it('blanks single-line string bodies with escapes, keeping offsets', () => {
+    const s = `x = "a(\\"b\\")" + f('c(d)')`;
+    const out = blankQuotedStrings(s);
+    expect(out).toHaveLength(s.length);
+    expect(out).toBe(`x = "        " + f('    ')`);
+  });
+});
+
+describe('call graph: impact and neighbours', () => {
+  let cleanup: (() => void) | undefined;
+  afterEach(() => cleanup?.());
+
+  it('R2: many callers do not crowd importers and their dependents out of impact', async () => {
+    const files: Record<string, string> = { 'src/core.ts': 'export function hot() { return 1; }\n' };
+    for (let i = 0; i < 300; i++) files[`src/c${i}.ts`] = `import { hot } from './core';\nexport function c${i}() { return hot(); }\n`;
+    for (let j = 0; j < 5; j++) {
+      files[`src/mid${j}.ts`] = `import { hot } from './core';\nexport const mid${j} = [1].map(hot);\n`;
+      files[`src/top${j}.ts`] = `import { mid${j} } from './mid${j}';\nexport const top${j} = mid${j};\n`;
+    }
+    const p = tempProject(files);
+    cleanup = p.cleanup;
+    const rt = memoryRuntime(p.root);
+    await new Indexer(rt).index();
+    const report = new KnowledgeGraph(rt.db).impact('hot', { limit: 1000 });
+    const paths = new Set(report.layers.flatMap((l) => l.entries).map((e) => e.path));
+    for (let j = 0; j < 5; j++) expect(paths.has(`src/top${j}.ts`), `top${j}`).toBe(true);
+    rt.close();
+  }, 60_000);
+
+  it('lets impact and neighbours follow callers across files', async () => {
+    const p = tempProject({
+      'src/core.ts': 'export function core() { return 1; }\nexport function unrelated() { return 2; }\n',
+      'src/mid.ts': "import { core } from './core';\nexport function mid() { return core(); }\n",
+      'src/top.ts': "import { mid } from './mid';\nexport function top() { return mid(); }\n",
+    });
+    cleanup = p.cleanup;
+    const rt = memoryRuntime(p.root);
+    await new Indexer(rt).index();
+    const kg = new KnowledgeGraph(rt.db);
+    const callers = kg.neighbors('symbol:src/core.ts#core', 'in').filter((e) => e.rel === 'CALLS').map((e) => e.src);
+    expect(callers).toEqual(['symbol:src/mid.ts#mid']);
+    const entries = kg.impact('core').layers.flatMap((l) => l.entries);
+    // Callers rank above files that merely import: the best path to top.ts runs through CALLS.
+    const top = entries.find((e) => e.path === 'src/top.ts');
+    expect(top?.via.some((v) => v.includes('-CALLS->'))).toBe(true);
+    expect(entries.find((e) => e.path === 'src/mid.ts')?.via).toEqual(['symbol:src/mid.ts#mid -CALLS-> symbol:src/core.ts#core']);
+    expect(kg.neighbors('symbol:src/mid.ts#mid', 'in').some((e) => e.rel === 'CALLS' && e.src === 'symbol:src/top.ts#top')).toBe(true);
+    rt.close();
+  });
+});

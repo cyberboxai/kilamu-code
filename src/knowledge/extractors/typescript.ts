@@ -3,6 +3,7 @@ import {
   CONF, ResultBuilder, blockEnd, braceDepths, fileRef, firstExisting, joinRel, lineAt, lineIndex, splitTopLevel, stripCLike, symbolRef, typeTarget,
   type ExtractContext, type ExtractResult, type ImportBinding,
 } from './common.ts';
+import { callEdges } from './calls.ts';
 
 /**
  * TypeScript / JavaScript (ts, tsx, js, jsx, mjs, cjs) regex extractor.
@@ -13,7 +14,7 @@ import {
  * name, column = property name, join column = `<relation>Id`) unless names are given.
  */
 export const PARSER_NAME = 'ts-js-regex';
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
 
 const ID = '[A-Za-z_$][\\w$]*';
 const FUNC_RE = new RegExp(`^(export\\s+)?(default\\s+)?(?:declare\\s+)?(?:async\\s+)?function\\s*\\*?\\s*(${ID})`);
@@ -78,7 +79,8 @@ interface ImportSite {
 
 function importSites(code: string, starts: number[]): ImportSite[] {
   const sites: ImportSite[] = [];
-  for (const m of code.matchAll(IMPORT_FROM_RE)) sites.push({ spec: m[3]!, line: lineAt(starts, m.index), names: bindingNames(m[1]!) });
+  // `export … from` re-exports create no local binding: IMPORTS edge only.
+  for (const m of code.matchAll(IMPORT_FROM_RE)) sites.push({ spec: m[3]!, line: lineAt(starts, m.index), names: m[0].startsWith('export') ? [] : bindingNames(m[1]!) });
   for (const m of code.matchAll(SIDE_EFFECT_RE)) sites.push({ spec: m[2]!, line: lineAt(starts, m.index), names: [] });
   for (const m of code.matchAll(DYNAMIC_RE)) sites.push({ spec: m[2]!, line: lineAt(starts, m.index), names: [] });
   for (const m of code.matchAll(REQUIRE_RE)) sites.push({ spec: m[3]!, line: lineAt(starts, m.index), names: m[1] ? bindingNames(m[1]) : [] });
@@ -93,7 +95,7 @@ interface ClassScope {
 
 export function extract(rel: string, text: string, ctx?: ExtractContext): ExtractResult {
   const b = new ResultBuilder(rel);
-  const { code, skeleton } = stripCLike(text, { backtickStrings: true });
+  const { code, skeleton } = stripCLike(text, { backtickStrings: true, templateInterpolation: true });
   const starts = lineIndex(code);
   const lines = code.split('\n');
   const skel = skeleton.split('\n');
@@ -164,15 +166,16 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       const isFn = FUNC_VALUE_RE.test(m[3]!);
       const exported = Boolean(m[1]);
       if (exported || (isFn && depth === 0)) {
-        b.symbol(m[2]!, isFn ? 'function' : 'variable', ln, isFn ? end() : ln, line, exported);
+        b.symbol(m[2]!, isFn ? 'function' : 'variable', ln, isFn ? (arrowExpressionEnd(skel, i) ?? end()) : ln, line, exported);
         local.add(m[2]!);
       }
       continue;
     }
     const owner = classes.length === 0 ? undefined : classes.find((c) => ln <= c.endLine && depth === c.depth + 1);
     if (owner) {
-      const mm = PROP_FN_RE.exec(line) ?? METHOD_RE.exec(line);
-      if (mm && !NOT_METHODS.has(mm[1]!)) b.symbol(`${owner.name}.${mm[1]!}`, 'method', ln, end(), line, false);
+      const prop = PROP_FN_RE.exec(line);
+      const mm = prop ?? METHOD_RE.exec(line);
+      if (mm && !NOT_METHODS.has(mm[1]!)) b.symbol(`${owner.name}.${mm[1]!}`, 'method', ln, (prop ? arrowExpressionEnd(skel, i) : null) ?? end(), line, false);
     }
   }
 
@@ -189,9 +192,53 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     b.symbol(name, 'endpoint', ln, ln, (lines[ln - 1] ?? '').trim(), true);
     b.edge(fileRef(rel), 'DEFINES', `endpoint:${name}`, ln, CONF.endpoint);
   }
+  callEdges(b, skel, { selfWords: TS_SELF, imported: importedFrom, memberDeclarations: true, jsx: /\.[jt]sx$/.test(rel) });
   return b.result();
 }
 
+const TS_SELF = new Set(['this']);
+
+/**
+ * 1-based end line of an arrow with an expression body (`=> x * 2`, `=> ({ a })`, or one
+ * continued over lines until brackets balance); null for block bodies. Without it,
+ * semicolon-free code ran `blockEnd` past the arrow into the next block.
+ */
+function arrowExpressionEnd(skel: string[], i: number): number | null {
+  const first = skel[i]!;
+  const at = first.lastIndexOf('=>');
+  if (at === -1) return null;
+  const body = first.slice(at + 2).trim();
+  if (body.startsWith('{')) return null;
+  const CONTINUES_AFTER = /[.?:+\-*/%&|^<>=,([{]\s*$/;
+  const CONTINUES_BEFORE = /^\s*(?:[.?:+\-*/%&|^<>=,]|=>)/;
+  let depth = 0;
+  let curly = 0;
+  let seenBody = body.length > 0;
+  for (let k = i; k < skel.length && k < i + 200; k++) {
+    const line = skel[k]!;
+    if (k > i && line.trim()) {
+      if (!seenBody && line.trim().startsWith('{')) return null; // `=>` then a block on the next line
+      seenBody = true;
+    }
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c];
+      if (ch === '(' || ch === '[' || ch === '{') depth++;
+      else if (ch === ')' || ch === ']' || ch === '}') depth--;
+      if (ch === '{') curly++;
+      else if (ch === '}') curly--;
+    }
+    if (depth < 0) return k + 1;
+    // An expression body holds no top-level `;`: stop there even if a regex literal
+    // (kept as code in the skeleton) left a bracket unbalanced.
+    if (curly <= 0 && line.trimEnd().endsWith(';')) return k + 1;
+    if (depth > 0 || !seenBody || CONTINUES_AFTER.test(line)) continue;
+    let n = k + 1;
+    while (n < skel.length && !skel[n]!.trim()) n++;
+    if (n < skel.length && CONTINUES_BEFORE.test(skel[n]!)) continue;
+    return k + 1;
+  }
+  return null;
+}
 const COLUMN_DECORATORS = ['Column', 'PrimaryColumn', 'PrimaryGeneratedColumn', 'CreateDateColumn', 'UpdateDateColumn', 'DeleteDateColumn', 'VersionColumn', 'ObjectIdColumn'];
 /** First argument of a relation decorator: `() => User`, legacy `type => User`, or a string target `'User'`. */
 const RELATION_TARGET_RE = /^\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?['"`]?([\w.]+)/;

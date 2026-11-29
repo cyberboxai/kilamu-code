@@ -4,6 +4,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Knowledge graph: call graph.** The TS/JS (parser version 3) and Python (parser version 2) extractors emit `CALLS` edges for calls that resolve locally, through `this`/`self`, or through a named or namespace import. `kilamu impact` follows callers, ranking them above files that only import. Both languages are re-indexed. Template literals nested inside `${}` are now lexed correctly, and arrows with an expression body no longer extend past their line in code without semicolons.
 - **Windows CI** (Node 22). On Windows, `npm` and `npx` verification commands run through `node` with npm's CLI script, still without a shell. Other `.cmd`/`.bat` programs fail with an explanation.
 - **Knowledge graph: PHP.**
   - A new PHP extractor: symbols, imports, Laravel routes.

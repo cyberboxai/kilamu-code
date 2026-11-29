@@ -1,0 +1,222 @@
+import type { NodeRef, SymbolRecord } from '../../core/types.ts';
+import { symbolRef, type ImportBinding, type ResultBuilder } from './common.ts';
+
+/**
+ * Heuristic call graph: `symbol CALLS symbol` edges from each function/method
+ * body to callees that resolve in the same file or through an import.
+ *
+ * Only calls that resolve are emitted. Unknown callees produce nothing, so
+ * the graph under-reports rather than invents edges:
+ *  - `foo()` → a file-level function/class `foo`, or a named import `foo`.
+ *    A function or class nested in another function is not file-level: it
+ *    resolves nowhere, and inside its parent it shadows an import of the same name.
+ *  - `this.foo()` / `self.foo()` → method `foo` of the caller's own class.
+ *  - `ns.foo()` → `foo` in the file a namespace import `ns` resolves to, or
+ *    a local `ns.foo` method (static call).
+ *  - `new Foo()` → class `Foo`.
+ * Chained calls (`a.b.c()`), calls on other receivers and default imports
+ * are not resolved. Confidence equals resolved inheritance (the same
+ * file-or-import resolution); locals that shadow a name are not tracked.
+ */
+export const CALL_CONF = { local: 0.85, imported: 0.85 } as const;
+
+/** A name right after one of these is being declared, not called. */
+const DECLARING = /(?:^|[^\w$])(?:function\s*\*?|def|class|interface|enum)\s*$/;
+/** Text that can precede a member declaration (`{ sum(x) {`, `, get total(): T`). */
+const MEMBER_PREFIX = /(?:^|[{,;*]|\b(?:get|set|async|static|public|private|protected|readonly|abstract|override|declare))\s*$/;
+
+export interface CallScope {
+  /** Language receiver words that mean "this object": `this`, `self`. */
+  selfWords: ReadonlySet<string>;
+  /** Import bindings: local name → defining file and exported name ('*' namespace, 'default'). */
+  imported: ReadonlyMap<string, ImportBinding>;
+  /** C-like member syntax: skip `name(…) {` / `name(…):` declarations (object-literal and type-literal members). */
+  memberDeclarations?: boolean;
+  /** JSX/TSX: skip text between a tag's `>` and the next `<`. */
+  jsx?: boolean;
+}
+
+const isCallable = (s: SymbolRecord): boolean => s.kind === 'function' || s.kind === 'method';
+const simple = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
+const contains = (outer: SymbolRecord, inner: SymbolRecord): boolean => outer.lineStart <= inner.lineStart && inner.lineEnd <= outer.lineEnd;
+
+/**
+ * Emit CALLS edges for the symbols already in `b`. `lines` must have comments
+ * and string bodies blanked (a skeleton), so text inside strings is not read
+ * as a call. Each caller→callee pair is emitted once, at its first line.
+ */
+export function callEdges(b: ResultBuilder, lines: readonly string[], scope: CallScope): void {
+  const rel = b.rel;
+  const names = new Set(b.symbols.filter((s) => s.kind !== 'column' && s.kind !== 'endpoint').map((s) => s.name));
+  const callers = b.symbols.filter(isCallable).sort((x, y) => x.lineStart - y.lineStart || y.lineEnd - x.lineEnd);
+  if (callers.length === 0) return;
+  // A function/class nested in a callable is not file-level; inside its parent it shadows imports.
+  const order = new Map(b.symbols.map((x, k) => [x, k]));
+  const parentOf = (s: SymbolRecord): SymbolRecord | undefined => {
+    let best: SymbolRecord | undefined;
+    for (const c of callers) {
+      if (c.lineStart > s.lineStart) break; // callers are sorted by start
+      if (c === s || !contains(c, s) || (c.lineStart === s.lineStart && c.lineEnd === s.lineEnd && order.get(c)! > order.get(s)!)) continue;
+      if (!best || contains(best, c)) best = c;
+    }
+    return best;
+  };
+  const local = new Set<string>();
+  const shadows: Array<{ name: string; start: number; end: number }> = [];
+  for (const s of b.symbols) {
+    if (s.kind !== 'function' && s.kind !== 'class') continue;
+    const parent = parentOf(s);
+    if (parent) shadows.push({ name: simple(s.name), start: parent.lineStart, end: parent.lineEnd });
+    else if (!s.name.includes('.')) local.add(s.name);
+  }
+  // Innermost caller per line: later-starting (nested) callers overwrite their parents.
+  const owner = new Array<SymbolRecord | undefined>(lines.length + 1);
+  for (const c of callers) for (let ln = c.lineStart; ln <= Math.min(c.lineEnd, lines.length); ln++) owner[ln] = c;
+  const declaredAt = new Map<number, Set<string>>();
+  for (const s of b.symbols) {
+    if (!isCallable(s) && s.kind !== 'class') continue;
+    const set = declaredAt.get(s.lineStart) ?? new Set<string>();
+    set.add(simple(s.name));
+    declaredAt.set(s.lineStart, set);
+  }
+  const seen = new Set<string>();
+  const jsxText = scope.jsx ? jsxTextLines(lines) : null;
+
+  const resolve = (caller: SymbolRecord, qualifier: string | undefined, name: string, ln: number): { ref: NodeRef; confidence: number } | null => {
+    if (qualifier === undefined) {
+      if (shadows.some((x) => x.name === name && x.start <= ln && ln <= x.end)) return null;
+      if (local.has(name)) return { ref: symbolRef(rel, name), confidence: CALL_CONF.local };
+      const binding = scope.imported.get(name);
+      if (binding && binding.name !== '*' && binding.name !== 'default') return { ref: symbolRef(binding.file, binding.name), confidence: CALL_CONF.imported };
+      return null;
+    }
+    if (scope.selfWords.has(qualifier)) {
+      const dot = caller.name.lastIndexOf('.');
+      const target = dot > 0 ? `${caller.name.slice(0, dot)}.${name}` : null;
+      return target && names.has(target) ? { ref: symbolRef(rel, target), confidence: CALL_CONF.local } : null;
+    }
+    if (names.has(`${qualifier}.${name}`)) return { ref: symbolRef(rel, `${qualifier}.${name}`), confidence: CALL_CONF.local };
+    const binding = scope.imported.get(qualifier);
+    if (binding?.name === '*') return { ref: symbolRef(binding.file, name), confidence: CALL_CONF.imported };
+    return null;
+  };
+
+  for (let ln = 1; ln <= lines.length; ln++) {
+    const caller = owner[ln];
+    if (!caller) continue;
+    const line = lines[ln - 1]!;
+    if (jsxText?.[ln]) continue;
+    for (const m of callSites(line)) {
+      const { qualifier, name } = m;
+      const before = line.slice(0, m.index);
+      if (!qualifier && DECLARING.test(before)) continue;
+      if (!qualifier && declaredAt.get(ln)?.has(name)) continue; // the declaration itself (`foo(a) {`, `def foo(`)
+      if (!qualifier && scope.memberDeclarations && MEMBER_PREFIX.test(before) && /^[{:]/.test(afterParen(lines, ln - 1, m.paren) ?? '')) continue;
+      if (scope.jsx && inJsxText(before)) continue;
+      const target = resolve(caller, qualifier, name, ln);
+      if (!target) continue;
+      const src = symbolRef(rel, caller.name);
+      if (target.ref === src) continue; // recursion adds no impact information
+      const key = `${src}\0${target.ref}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      b.edge(src, 'CALLS', target.ref, ln, target.confidence);
+    }
+  }
+}
+
+/** Trimmed text after the `)` matching the `(` at `open` on line `idx` (0-based), within 10 lines; null if none. */
+function afterParen(lines: readonly string[], idx: number, open: number): string | null {
+  let depth = 0;
+  for (let k = idx; k < lines.length && k < idx + 10; k++) {
+    const line = lines[k]!;
+    for (let i = k === idx ? open : 0; i < line.length; i++) {
+      const c = line.charCodeAt(i);
+      if (c === 40) depth++;
+      else if (c === 41 && --depth === 0) {
+        const rest = line.slice(i + 1).trimStart();
+        if (rest || k + 1 >= lines.length) return rest;
+        return (lines.slice(k + 1).find((l) => l.trim()) ?? '').trimStart();
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * JSX text lines (1-based flags): a line after one ending in a tag's `>`, or continuing such text,
+ * that holds no `<`, `{`, `}` or `;` — Prettier puts long element text on lines of its own.
+ */
+function jsxTextLines(lines: readonly string[]): boolean[] {
+  const out = new Array<boolean>(lines.length + 1).fill(false);
+  let afterTag = false;
+  let inText = false;
+  for (let k = 0; k < lines.length; k++) {
+    const t = lines[k]!.trim();
+    if (!t) continue;
+    const text: boolean = (afterTag || inText) && !/[<{};]/.test(t);
+    out[k + 1] = text;
+    inText = text;
+    afterTag = /(?:^|[^=\-])>$/.test(t);
+  }
+  return out;
+}
+
+/** True when `before` ends inside JSX text: after a tag's `>` with no `{` or `<` since. */
+function inJsxText(before: string): boolean {
+  let lt = -1;
+  for (const m of before.matchAll(/<[A-Za-z/>]/g)) lt = m.index; // a tag, not a comparison
+  if (lt === -1) return false;
+  let gt = -1;
+  for (let i = before.length - 1; i > lt; i--) {
+    if (before[i] === '>' && before[i - 1] !== '=' && before[i - 1] !== '-') {
+      gt = i;
+      break;
+    }
+  }
+  return gt > lt && gt > before.lastIndexOf('{');
+}
+
+const isIdent = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
+const isSpace = (c: number): boolean => c === 32 || c === 9 || c === 13;
+
+/** Read the identifier ending just before `end`; null when there is none or it starts with a digit. */
+function identBefore(line: string, end: number): { start: number; text: string } | null {
+  let i = end;
+  while (i > 0 && isIdent(line.charCodeAt(i - 1))) i--;
+  const c = line.charCodeAt(i);
+  if (i === end || (c >= 48 && c <= 57)) return null;
+  return { start: i, text: line.slice(i, end) };
+}
+
+/**
+ * Call sites on one line: `name(` or `qualifier.name(` (whitespace allowed around `.` and before `(`).
+ * Chained receivers (`a.b.c(`) yield nothing. A hand scanner back from each `(`, several times faster
+ * than an equivalent lookbehind regex on large files.
+ */
+export function callSites(line: string): Array<{ qualifier: string | undefined; name: string; index: number; paren: number }> {
+  const out: Array<{ qualifier: string | undefined; name: string; index: number; paren: number }> = [];
+  for (let p = line.indexOf('('); p !== -1; p = line.indexOf('(', p + 1)) {
+    let i = p;
+    while (i > 0 && isSpace(line.charCodeAt(i - 1))) i--;
+    const name = identBefore(line, i);
+    if (!name) continue;
+    let j = name.start;
+    while (j > 0 && isSpace(line.charCodeAt(j - 1))) j--;
+    if (j > 0 && line.charCodeAt(j - 1) === 46 /* . */) {
+      let k = j - 1;
+      while (k > 0 && isSpace(line.charCodeAt(k - 1))) k--;
+      const q = identBefore(line, k);
+      if (!q || (q.start > 0 && line.charCodeAt(q.start - 1) === 46)) continue; // chained or computed receiver
+      out.push({ qualifier: q.text, name: name.text, index: q.start, paren: p });
+    } else {
+      out.push({ qualifier: undefined, name: name.text, index: name.start, paren: p });
+    }
+  }
+  return out;
+}
+
+/** Blank the bodies of single-line '…' / "…" strings (offsets kept) for languages whose stripper keeps them. */
+export function blankQuotedStrings(line: string): string {
+  return line.replace(/(['"])((?:\\.|(?!\1)[^\\])*)\1/g, (_s, q: string, body: string) => `${q}${' '.repeat(body.length)}${q}`);
+}

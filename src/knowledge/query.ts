@@ -261,7 +261,10 @@ export class KnowledgeGraph implements KnowledgeQuery {
     let frontier = start;
     for (let d = 0; d < depth && frontier.size > 0; d++) {
       const next = new Map<NodeRef, Frontier>();
-      const ordered = [...frontier].sort((a, b) => b[1].confidence - a[1].confidence || cmp(a[0], b[0])).slice(0, MAX_FRONTIER);
+      // Separate budgets: symbol nodes (callers via CALLS) must not crowd out file nodes (importers).
+      const ranked = [...frontier].sort((a, b) => b[1].confidence - a[1].confidence || cmp(a[0], b[0]));
+      const isSym = (n: NodeRef) => n.startsWith('symbol:');
+      const ordered = [...ranked.filter(([n]) => !isSym(n)).slice(0, MAX_FRONTIER), ...ranked.filter(([n]) => isSym(n)).slice(0, MAX_FRONTIER)];
       for (const [node, item] of ordered) {
         const edges = reverse.all(node) as unknown as EdgeRow[];
         if (node.startsWith('column:')) edges.push(...(forwardFk.all(node) as unknown as EdgeRow[]));
