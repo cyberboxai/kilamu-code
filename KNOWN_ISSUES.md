@@ -25,7 +25,8 @@
     - A relation to a model in another file assumes that model's default table name. Its `@@map` is not visible, so the edge is kept at ORM confidence.
 - **Impact tracing** depends on those heuristics. SQL embedded in strings (for example in TypeScript template literals) is found only through full-text evidence at confidence 0.2.
 - **Directory ownership** requires a trailing `/` (`src/auth/`). `src/auth` without the slash does not overlap `src/auth/x.ts`.
-- **Duplicate-read tracking** (`ReadTracker`) exists as an API, but no hook feeds it yet.
+- **Process start-up.** Every `kilamu` process (hooks and CLI) takes about 1–1.4 s to start (MEASURED on this machine): about 170 ms of Node start-up, about 200 ms of type-stripping initialisation, and loading most modules, because `App` imports every module statically. That includes the SessionStart hook at every session start.
+- **Duplicate-read tracking** is measurement only (opt-in, `context.trackReads`). It costs about 0.8 s per Read while enabled (MEASURED; slim entry point), so enable it for measurement sessions only. Nothing tells the model a file is unchanged yet (ADR-017). A repeat after compaction counts like any other repeat. The live hook payload was not observed: `offset` and `limit` are assumed from the Read tool's input schema, because the hook docs do not list them.
 - **Memory status reason.** There is no dedicated `statusReason` field. Why an item became STALE or INVALIDATED is appended to `invalidationConditions`.
 - **Context packs** rank candidates heuristically. Pack sufficiency is not measured automatically (see COST_ENGINE.md).
 - **Compression format detection** is first-match. A combined log, such as npm wrapping tsc, reports only the first format.

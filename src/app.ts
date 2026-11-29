@@ -4,6 +4,7 @@ import { KnowledgeGraph } from './knowledge/query.ts';
 import { MemoryStore } from './memory/store.ts';
 import { VerificationEngine } from './verification/engine.ts';
 import { openRuntime } from './runtime.ts';
+import { ReadTracker } from './context/dedup.ts';
 
 export { CoreApp } from './core-app.ts';
 
@@ -16,5 +17,6 @@ export class App extends CoreApp {
   get artifacts(): ArtifactStore { return this.once('art', () => new ArtifactStore(this.rt)); }
   get memory(): MemoryStore { return this.once('mem', () => new MemoryStore(this.rt)); }
   get knowledge(): KnowledgeGraph { return this.once('kg', () => new KnowledgeGraph(this.rt.db)); }
+  get reads(): ReadTracker { return this.once('reads', () => new ReadTracker(this.rt.db)); }
   get verifier(): VerificationEngine { return this.once('verif', () => new VerificationEngine(this.rt, this.artifacts)); }
 }

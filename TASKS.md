@@ -23,7 +23,7 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Selective retrieval and budgeted context packs
 - ✅ Artifacts, output compression, line-range retrieval
 - ✅ Persistent memory with validation, staleness and promotion
-- 🟡 Duplicate-read tracking: API only, no hook feeds it
+- 🟡 Duplicate-read tracking: opt-in Read hook records reads and `kilamu usage` reports repeats (ADR-017). Not observed live; acting on duplicates waits for data
 - 🟡 PostToolUse automatic compression: opt-in, not exercised live
 
 ## Phase 3: Cost intelligence 🟡
