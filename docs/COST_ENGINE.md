@@ -98,8 +98,8 @@ Totals: both arms verified 9/9. Cost per verified task: A 0.1227 USD, B 0.1183 U
 
   Both arms got the same values, so the comparison stays like-for-like. But Kilamu in arm B ran under a foreign session id. Harness v2 scrubs these variables.
 
-### Harness v2 (ready, not yet run)
-The gaps above are addressed in the harness. The paid run has not happened yet.
+### Harness v2
+The gaps above are addressed in the harness. Its first full run is reported below.
 
 - **Fixtures (`tests/fixtures/ab/`).** There are 7 tasks:
   - the original 3;
@@ -125,6 +125,46 @@ The gaps above are addressed in the harness. The paid run has not happened yet.
 - **Engagement.** Each trial records Kilamu CLI calls (including multi-line and path-qualified invocations), Kilamu skill invocations, Kilamu agent calls and all Agent/Task calls made by the main agent. These are parsed from `--output-format stream-json`. The report shows "Kilamu engaged" per cell.
 - **Costs and tokens.** A timed-out session keeps its partial stream. A trial without a cost figure is reported as missing, never counted as 0. Tokens come from `modelUsage`, which covers all models including subagents, with `usage` (main loop only) as the fallback. The source is recorded per trial.
 
-Planned run: `--runs 5 --isolate`, 7 tasks × 5 × 2 = 70 trials on `sonnet`. The first run's per-trial cost suggests about 9–20 USD (ESTIMATED). It needs the founder's go-ahead.
+## A/B benchmark, full run (2026-11-26 to 2026-11-29)
+**Run settings.** `--runs 5 --isolate` on `sonnet`, seed 1589232672: 7 tasks × 5 runs × 2 arms = 70 trials.
 
-No savings percentage versus plain Claude Code is claimed.
+**Raw data.** `docs/benchmarks/ab-2026-11-29-04-44-14.{json,md}`.
+
+**Interruption.** The run hit the account usage limit after 26 trials. The remaining sessions ended with `is_error` and cost 0. That raw output is in `docs/benchmarks/ab-2026-11-26-15-08-53.*`. The harness now aborts on such errors. The run was finished with `--resume`, which kept the 12 complete, error-free pairs and re-ran the other 23 with the same seed (and so the same arm order).
+
+**Spend.** About 6.50 USD in total, including two probes (0.31 USD) and the 2 trials discarded at the interruption.
+
+### Results (medians, [Q1–Q3])
+| task | plain: cost USD | + Kilamu: cost USD | Δ median cost | Δ median tokens | pairs where Kilamu was cheaper | verified (A / B) |
+|---|---|---|---|---|---|---|
+| bugfix-pagination | 0.0540 [0.0528–0.0552] | 0.0605 [0.0583–0.0617] | **+12.2%** | +6.1% | 1/5 | 5/5 · 5/5 |
+| feature-slugify | 0.0495 [0.0494–0.0497] | 0.0548 [0.0536–0.0549] | **+10.7%** | +6.2% | 0/5 | 5/5 · 5/5 |
+| log-triage | 0.0834 [0.0766–0.0843] | 0.0855 [0.0843–0.0910] | +2.5% | +5.0% | 0/5 | 5/5 · 5/5 |
+| multi-feature | 0.1428 [0.1425–0.1433] | 0.1485 [0.1478–0.1488] | +4.0% | +4.9% | 0/5 | 5/5 · 5/5 |
+| refactor-rename | 0.0721 [0.0701–0.0728] | 0.0864 [0.0809–0.0868] | **+19.7%** | +25.7% | 0/5 | 5/5 · 5/5 |
+| schema-rename | 0.1062 [0.1057–0.1077] | 0.1116 [0.1032–0.1119] | +5.1% | +9.5% | 2/5 | 5/5 · 5/5 |
+| security-fix | 0.0787 [0.0784–0.0791] | 0.0803 [0.0799–0.0840] | +2.0% | −23.5% | 1/5 | 5/5 · 5/5 |
+
+**Totals.**
+- Plain: 35/35 verified, 2.92 USD, 0.0835 USD per verified task.
+- + Kilamu: 35/35 verified, 3.12 USD, 0.0892 USD per verified task.
+- Kilamu costs **+6.9%** in total. It was the more expensive arm in **31 of 35** pairs, with a median pair difference of +0.0055 USD.
+
+### Interpretation
+- **Correctness: no difference.** Both arms verified all 35 trials. No trial tampered with tests, leaked a solution or hit a session error.
+- **Kilamu never engaged: 0 of 35 sessions.** No `kilamu` CLI call, no Kilamu skill or agent, and no subagent call in either arm. That includes `multi-feature`, whose four independent deliverables match the orchestrate skill's own `when_to_use`.
+  - **Cause, from the code.** The SessionStart hook injects context only when an ACTIVE execution exists, and a fresh project has none. So engagement depends entirely on the model choosing a skill from its description, and on a fully specified `-p` task it did not.
+  - **Consequence.** Arm B measured Kilamu's **always-on overhead only**. That is about +5K tokens per session (skill and agent listings), or +2% to +20% cost per task.
+- **The token medians include noise.** `security-fix` used fewer tokens in arm B (−23.5%) yet cost more. Token counts are dominated by cache reads, which are cheap. Cost is the comparable figure.
+- **Isolation held.** Under `--isolate`, both arms loaded only Claude Code's built-ins, and arm B added `kilamu-code`, with 0 MCP servers. `cc-plugin-easel` appeared in one arm only in 1 of 35 pairs. Its tool was disallowed in both arms.
+- **Denials are a confound.**
+  - **Shared by both arms.** Agents repeatedly tried commands the fixed allow-list does not permit: `sed -i`, `python3`, `cd <dir> && …` and `cat > file <<EOF`. That gave 55 denials in arm A and 50 in arm B. They fell back to the Edit tool after extra turns.
+  - **Effect.** This inflates absolute cost in both arms. It may account for part of `refactor-rename`'s gap (median 16 vs 15 turns).
+  - **Next run.** The allow-list should include `sed`, `python3` and shell compounds that stay inside the trial directory.
+
+### What this means
+- **As installed, Kilamu 0.1.0 is a net cost on this task mix.** It adds about 7% spend and no measured benefit, because it is never used.
+- **This does not measure Kilamu's orchestration, context packs or verification.** Measuring them needs an arm that invokes `/kilamu-code:orchestrate` explicitly.
+- **Engagement has to be designed, not hoped for.** It needs a SessionStart hint in initialised projects or a prompt-classification hook. Its own overhead must then be benchmarked.
+
+No savings percentage versus plain Claude Code is claimed. The measured effect of the plugin as installed is a cost increase.
