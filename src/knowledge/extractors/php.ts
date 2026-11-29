@@ -29,9 +29,10 @@ const CLASS_RE = /^((?:(?:abstract|final|readonly)\s+)*)(class|interface|trait|e
 const FUNCTION_RE = /^(?:(?:public|protected|private|static|abstract|final)\s+)*function\s+&?(\w+)\s*\(/;
 const ROUTE_RE = /Route::(get|post|put|patch|delete|options|any|match)\(\s*(?:\[[^\]]*\]\s*,\s*)?['"]([^'"]*)['"]/g;
 const ROUTE_PREFIX_RE = /Route::(?:\w+\([^)]*\)\s*->\s*)*prefix\(\s*['"]([^'"]*)['"]\s*\)[^;]*->\s*group\(/;
-const ROUTE_GROUP_RE = /Route::group\(\s*\[[^\]]*['"]prefix['"]\s*=>\s*['"]([^'"]*)['"]/;
+const ROUTE_GROUP_RE = /Route::group\(\s*(?=\[|array\s*\()/;
+const GROUP_PREFIX_RE = /['"]prefix['"]\s*=>\s*['"]([^'"]*)['"]/;
 const SCHEMA_RE = /Schema::(?:connection\([^)]*\)\s*->\s*)?(create|table)\(\s*['"](\w+)['"]/;
-const HEREDOC_RE = /<<<[ \t]*(["']?)([A-Za-z_]\w*)\1[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\2\b/g;
+const HEREDOC_RE = /<<<[ \t]*(["']?)([A-Za-z_]\w*)\1[ \t]*\r?\n(?:([\s\S]*?)\r?\n)??[ \t]*\2\b/g;
 /** Eloquent bases accepted when the base resolves to `Illuminate\…`. */
 const ELOQUENT_BASES = new Set(['Model', 'Authenticatable', 'Pivot', 'MorphPivot', 'User']);
 /** Accepted without an import (snippets, aliases resolved elsewhere); `User` is too often an app class. */
@@ -64,7 +65,8 @@ export function doctrineSnake(name: string): string {
 
 /** Blank heredoc/nowdoc bodies (offsets and newlines preserved) so their text is neither code nor braces. */
 function blankHeredocs(text: string): string {
-  return text.replace(HEREDOC_RE, (all: string, _q: string, _id: string, body: string) => {
+  return text.replace(HEREDOC_RE, (all: string, _q: string, _id: string, body: string | undefined) => {
+    if (!body) return all; // empty heredoc: nothing to blank
     const head = all.slice(0, all.indexOf('\n') + 1);
     return head + blankOut(body) + all.slice(head.length + body.length);
   });
@@ -284,8 +286,11 @@ function laravelRoutes(b: ResultBuilder, rel: string, lines: string[], skel: str
   const prefixes: Array<{ prefix: string; end: number }> = [];
   for (let i = 0; i < lines.length; i++) {
     while (prefixes.length && i >= prefixes[prefixes.length - 1]!.end) prefixes.pop();
-    const g = ROUTE_PREFIX_RE.exec(joined[i]!) ?? ROUTE_GROUP_RE.exec(joined[i]!);
-    if (g && skel[i]!.includes('Route::')) prefixes.push({ prefix: g[1]!, end: blockEnd(skel, i) });
+    const j = joined[i]!;
+    const grp = ROUTE_GROUP_RE.exec(j);
+    // Options array bracket-matched, so `'middleware' => ['auth']` before 'prefix' is not a stop.
+    const prefix = ROUTE_PREFIX_RE.exec(j)?.[1] ?? (grp ? GROUP_PREFIX_RE.exec(arrayLiteral(j.slice(grp.index + grp[0].length)) ?? '')?.[1] : undefined);
+    if (prefix !== undefined && skel[i]!.includes('Route::')) prefixes.push({ prefix, end: blockEnd(skel, i) });
     for (const r of lines[i]!.matchAll(ROUTE_RE)) {
       if (!skel[i]!.startsWith('Route::', r.index)) continue; // inside a string
       const verb = r[1] === 'any' || r[1] === 'match' ? 'ANY' : r[1]!.toUpperCase();
@@ -353,11 +358,13 @@ function laravelSchema(b: ResultBuilder, rel: string, lines: string[], skel: str
       else if (/(?:^m|M)orphs$/.test(method)) {
         if (first) { column(table, `${first}_id`, ln, t); column(table, `${first}_type`, ln, t); }
       } else if (FOREIGN_ID.has(method)) {
-        const col = method === 'foreignIdFor' ? (arg(args, 1)?.toLowerCase() ?? `${phpSnake(short(/^\s*([\w\\]+)::class/.exec(args)?.[1] ?? 'model'))}_id`) : first;
+        const model = method === 'foreignIdFor' ? short(/^\s*([\w\\]+)::class/.exec(args)?.[1] ?? 'model') : null;
+        const col = model ? (arg(args, 1)?.toLowerCase() ?? `${phpSnake(model)}_id`) : first;
         if (!col) continue;
         if (/->\s*change\(\)/.test(chain)) { touch(table, col, ln); continue; }
         column(table, col, ln, t);
-        foreignTarget(b, table, col, chain, ln);
+        // foreignIdFor() sets the model's table, which constrained() then targets.
+        foreignTarget(b, table, col, chain, ln, true, model ? pluralize(phpSnake(model)) : null);
       } else if (method === 'foreign') {
         if (first) foreignTarget(b, table, first, chain, ln, false);
       } else if (COLUMN_TYPES.has(method)) {
@@ -372,11 +379,11 @@ function laravelSchema(b: ResultBuilder, rel: string, lines: string[], skel: str
 }
 
 /** REFERENCES edge from `->constrained(table?, column?)` (foreignId only) or `->references(col)->on(table)`. */
-function foreignTarget(b: ResultBuilder, table: string, col: string, chain: string, ln: number, allowConstrained = true): void {
+function foreignTarget(b: ResultBuilder, table: string, col: string, chain: string, ln: number, allowConstrained = true, defaultTable: string | null = null): void {
   const constrained = allowConstrained ? /->\s*constrained\(([^)]*)\)/.exec(chain) : null;
   if (constrained) {
     const refCol = param(constrained[1]!, 'column', 1)?.toLowerCase() ?? 'id';
-    const target = param(constrained[1]!, 'table', 0)?.toLowerCase() ?? pluralize(col.endsWith(`_${refCol}`) ? col.slice(0, -refCol.length - 1) : col);
+    const target = param(constrained[1]!, 'table', 0)?.toLowerCase() ?? defaultTable ?? pluralize(col.endsWith(`_${refCol}`) ? col.slice(0, -refCol.length - 1) : col);
     b.edge(`column:${table}.${col}`, 'REFERENCES', `column:${target}.${refCol}`, ln, CONF.foreignKey);
     return;
   }

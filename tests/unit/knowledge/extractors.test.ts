@@ -981,6 +981,22 @@ describe('PHP review regressions', () => {
     expect(sym(r, 'Ctl::after')).toMatchObject({ kind: 'method' });
   });
 
+  it('re-review: foreignIdFor targets the model table, group options with nested arrays, empty heredocs', () => {
+    const m = php.extract('database/migrations/2026_11_04_000000_create_posts.php', [
+      '<?php', "Schema::create('posts', function (Blueprint $table) {",
+      "    $table->foreignIdFor(User::class, 'author_id')->constrained();", '});', '',
+    ].join('\n'));
+    expect(edge(m, 'column:posts.author_id', 'REFERENCES', 'column:users.id')).toBeDefined();
+    expect(m.edges.some((e) => e.dst === 'column:authors.id')).toBe(false);
+    const r = php.extract('routes/api.php', [
+      '<?php', "Route::prefix('api')->group(function () {",
+      "    Route::group(['middleware' => ['auth'], 'prefix' => 'v2'], function () { Route::get('b', fn () => 1); });", '});',
+      '$x = <<<EOT', 'EOT;', 'class A {', '    public function realOne() {}', '}', '$y = <<<EOT', 'text', 'EOT;', '',
+    ].join('\n'));
+    expect(sym(r, 'GET /api/v2/b')).toMatchObject({ kind: 'endpoint' });
+    expect(sym(r, 'A::realOne')).toMatchObject({ kind: 'method' });
+  });
+
   it('follows Laravel Str::snake and Doctrine underscore naming', () => {
     expect(php.phpSnake('HTMLParser')).toBe('h_t_m_l_parser');
     expect(php.phpSnake('OrderItem')).toBe('order_item');
