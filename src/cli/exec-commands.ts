@@ -90,10 +90,11 @@ export async function cmdPlan(app: App, argv: string[]): Promise<CommandResult> 
   });
   app.events.emit('plan.created', { mode: ex.mode, tasks: prepared.plan.tasks.length, budget: prepared.budgetTokens }, { executionId: ex.id });
   // Plans come before work: owned files already changed usually mean the work was done first, so the chosen mode was never used.
-  const preexisting = await uncommittedPaths(app.rt.paths.root, [...new Set(prepared.plan.tasks.flatMap((t) => t.files))]);
+  // Kilamu's own state (.kilamu/) is not project work.
+  const preexisting = (await uncommittedPaths(app.rt.paths.root, [...new Set(prepared.plan.tasks.flatMap((t) => t.files))])).filter((f) => !f.startsWith('.kilamu/'));
   if (preexisting.length) app.events.emit('plan.preexisting_changes', { files: preexisting.slice(0, 50), count: preexisting.length }, { executionId: ex.id });
   const warn = (active ? `\nNote: execution ${active.id} is also ACTIVE.` : '')
-    + (preexisting.length ? `\nNote: ${preexisting.length} owned file(s) already have uncommitted changes (${preexisting.slice(0, 5).join(', ')}${preexisting.length > 5 ? ', …' : ''}). If that is this objective's work, it was done before the plan: the ${ex.mode} mode was not used, and verification will judge the files as they stand.` : '');
+    + (preexisting.length ? `\nNote: ${preexisting.length} owned file(s) already have uncommitted changes (${preexisting.slice(0, 5).join(', ')}${preexisting.length > 5 ? ', …' : ''}). If that is this objective's work, it was done before the plan, outside the ${ex.mode} mode; verification judges the files as they stand.` : '');
   return {
     data: { execution: ex, ...prepared, preexistingChanges: preexisting },
     text: `Created execution ${ex.id}\n${planText(prepared)}${warn}\n\nNext: kilamu next   (dispatch ready tasks)`,

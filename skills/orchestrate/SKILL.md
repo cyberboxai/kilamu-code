@@ -6,9 +6,9 @@ argument-hint: "<objective in natural language>"
 ---
 # Kilamu Code — Orchestrate
 
-Optimise for **verified engineering output per token**. You decompose and implement; the `kilamu` engine (on your Bash PATH) validates plans, picks the execution mode, owns task state, and runs verification. Never mark work done yourself.
+Optimise for **verified engineering output per token**. You decompose the work, then implement or dispatch each task as the selected mode says; the `kilamu` engine (on your Bash PATH) validates plans, picks the execution mode, owns task state, and runs verification. Never mark work done yourself.
 
-**Plan before you change anything.** Reading and orienting (steps 1–2) is fine, but do not edit or create project files until `kilamu plan create` has succeeded and you know the mode. Work done before the plan cannot be dispatched, so the selected mode is never used. `plan create` notes owned files that already have uncommitted changes.
+**Plan before you change anything.** Orienting and drafting the plan (sections 1–2, including writing `.kilamu/cache/plan.json`) is fine, but do not edit or create any other file until `kilamu plan create` has succeeded and you know the mode. Work done before the plan cannot be dispatched, so the selected mode is never used. `plan create` notes owned files that already have uncommitted changes.
 
 ## 0. Should you orchestrate?
 A single small change (one file, obvious fix, a question) → just do it, no plan. Orchestrate when there are ≥ 2 deliverables, cross-module work, or the user wants tracked progress.

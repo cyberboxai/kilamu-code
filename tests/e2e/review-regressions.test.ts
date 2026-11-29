@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POSIX_MODES, runScript } from '../helpers/launcher.ts';
 
@@ -59,6 +60,18 @@ describe('review regressions', { timeout: 240_000 }, () => {
     const dirty = k(['plan', 'create', '--file', p(['src/a.js'], 'dirty')]);
     expect(dirty.code).toBe(0);
     expect(dirty.out).toMatch(/1 owned file\(s\) already have uncommitted changes \(src\/a\.js\)/);
+    // JSON output and the event log carry the same list; Kilamu's own .kilamu/ files are not project work.
+    const json = k(['plan', 'create', '--json', '--file', p(['.', 'src/a.js'], 'json')]);
+    expect(json.code).toBe(0);
+    const data = JSON.parse(json.out) as { execution: { id: string }; preexistingChanges: string[] };
+    expect(data.preexistingChanges).toEqual(['src/a.js']);
+    const db = new DatabaseSync(join(root, '.kilamu/state/execution.db'), { readOnly: true });
+    try {
+      const row = db.prepare("SELECT data_json FROM events WHERE type = 'plan.preexisting_changes' AND execution_id = ?").get(data.execution.id) as { data_json: string } | undefined;
+      expect(JSON.parse(row!.data_json)).toEqual({ files: ['src/a.js'], count: 1 });
+    } finally {
+      db.close();
+    }
   });
 
   it('a .kilamu/ shipped in the repository is ignored by hooks and refused by init', () => {
