@@ -4,11 +4,17 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Knowledge graph: Prisma, TypeORM and ActiveRecord.**
+  - Prisma: a new `prisma` language and extractor (models, `@map`/`@@map`, `@relation` foreign keys).
+  - TypeORM: `@Entity` mapping in the TS/JS extractor, which moves to parser version 2 (re-indexes TS/JS).
+  - Ruby: a new extractor for classes, modules and methods, plus ActiveRecord `db/schema.rb`, migrations and models.
+  - `kilamu impact` now follows a column across all of these stacks.
 - GitHub Actions CI: typecheck and tests on Linux and macOS × Node 22 and 24, plus `claude plugin validate`. Actions are SHA-pinned, with a read-only token.
 - First A/B benchmark run against plain Claude Code (`docs/benchmarks/ab-2026-11-26-07-11-19.{json,md}`). Results and caveats are in `docs/COST_ENGINE.md`.
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
 
 ### Fixed
+- **Cross-layer linking.** Indexing now covers every schema source before any code file. Previously a code file indexed before a non-SQL schema source (for example `prisma/schema.prisma`) missed its columns for that run.
 - `scripts/ab-bench.ts` records the output directory relative to the repository, so result files do not leak absolute local paths.
 
 ## [0.1.0] — 2026-11-25

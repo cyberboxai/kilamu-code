@@ -21,19 +21,21 @@
 ## Parsers (0.1.0: heuristic; see `kilamu coverage`)
 | Family | Extracts | Confidence class |
 |---|---|---|
-| TS/JS/TSX/JSX | functions, classes, interfaces, types, exported consts, methods, imports/require (resolved to files), extends/implements, Express/Koa routes | structural-heuristic |
+| TS/JS/TSX/JSX | functions, classes, interfaces, types, exported consts, methods, imports/require (resolved to files), extends/implements, Express/Koa routes, TypeORM `@Entity` tables, columns and owning-side join columns (DefaultNamingStrategy) | structural-heuristic |
 | Python | def/class, bases, imports (resolved), FastAPI/Flask/Django routes, Django/SQLAlchemy columns | structural-heuristic |
 | Go, Rust, Java/Kotlin, C/C++, C# | top-level types, functions, imports | structural-heuristic |
 | SQL | CREATE TABLE/columns, FOREIGN KEY/REFERENCES, ALTER TABLE ADD COLUMN (MIGRATES_TO), CREATE INDEX/VIEW | structural-heuristic |
+| Prisma (`*.prisma`) | models → tables (`@@map`), scalar fields → columns (`@map`, scalar lists included), `@relation(fields, references)` → foreign keys, enums; schema confidence (the Prisma schema *is* the DB schema) | structural-heuristic |
+| Ruby | classes, modules, methods. ActiveRecord: `db/schema.rb` and `db/migrate/*.rb` (`create_table`, `t.<type>`, `t.references`, `t.timestamps`, implicit `id`, `add_column`, `add_reference`, `add_foreign_key`; migrations MIGRATES_TO). Models (`< ApplicationRecord`): table from `self.table_name` or default pluralisation, `belongs_to` foreign keys at ORM confidence | structural-heuristic |
 | Markdown/rst/txt | headings, links to repo files (DOCUMENTS) | structural-heuristic |
 | JSON/YAML/TOML/Dockerfile/compose | top-level keys, dependencies (DEPENDS_ON), compose services (CONNECTS_TO) | structural-heuristic |
 | PDF | text per page via `pdftotext`, page numbers kept | text-only |
-| Others (Ruby, PHP, …) | full-text only | text-only |
+| Others (PHP, …) | full-text only | text-only |
 
 Every heuristic edge has confidence < 1. **Kilamu does not claim semantic understanding.** Tree-sitter parsing is on the roadmap.
 
 ### Cross-layer linking
-After the SQL pass, identifiers in code files are matched against known column names. Matching is snake-case-normalised, so `customerId` matches `customer_id`. Only names of at least 4 characters are considered, and a stoplist excludes generic names such as `name` and `status`. Each match yields `file REFERENCES column` at confidence 0.35.
+Schema sources are indexed first: SQL, Prisma schemas, Rails `db/schema.rb` and `db/migrate/*.rb`. Then identifiers in code files are matched against known column names. Schema sources themselves are not linked. Matching is snake-case-normalised, so `customerId` matches `customer_id`. Only names of at least 4 characters are considered, and a stoplist excludes generic names such as `name` and `status`. Each match yields `file REFERENCES column` at confidence 0.35.
 
 ## Incremental indexing
 - Files come from `git ls-files -co --exclude-standard`. Without git, a walker applies IGNORED_DIRS and the root `.gitignore`.
