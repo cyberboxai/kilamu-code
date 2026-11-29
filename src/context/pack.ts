@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { KilamuError } from '../core/errors.ts';
-import { isSensitivePath, safeResolve, toRel } from '../core/paths.ts';
+import { isSensitiveResolved, safeResolve, toRel } from '../core/paths.ts';
 import { fenceUntrusted, redact, oneLine } from '../core/redact.ts';
 import { estimated, estimateTokens } from '../core/tokens.ts';
 import type { ContextItem, ContextPack, GraphEdge, KnowledgeQuery, MemoryItem } from '../core/types.ts';
@@ -89,7 +89,7 @@ function safeRel(ctx: Ctx, p: string): string | null {
   }
   const rel = toRel(ctx.root, abs);
   if (rel === '') { omit(ctx, p, 'rejected: project root is not a file'); return null; }
-  if (isSensitivePath(rel)) { omit(ctx, rel, 'rejected: sensitive path'); return null; }
+  if (isSensitiveResolved(ctx.root, abs)) { omit(ctx, rel, 'rejected: sensitive path'); return null; }
   return rel;
 }
 

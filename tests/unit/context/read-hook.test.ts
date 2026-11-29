@@ -58,6 +58,13 @@ describe('recordReadPayload hardening (ADR-017 review)', () => {
     expect(sha('notes.md')).toBe(createHash('sha256').update('inside\n').digest('hex'));
   });
 
+  it('ignores a harmless-looking name that links to a sensitive file inside the project', () => {
+    writeFileSync(join(root, '.env'), 'API_KEY=x\n');
+    symlinkSync(join(root, '.env'), join(root, 'notes.md'));
+    expect(read(join(root, 'notes.md'))).toBeNull();
+    expect(tracker.stats('s1').totalReads).toBe(0);
+  });
+
   it('ignores symlinks to files outside the project and sensitive paths', () => {
     writeFileSync(join(outside, 'secret.json'), '{"k":1}\n');
     symlinkSync(join(outside, 'secret.json'), join(root, 'link.json'));
