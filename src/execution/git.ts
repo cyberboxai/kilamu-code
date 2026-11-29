@@ -17,6 +17,25 @@ export async function gitHead(root: string): Promise<string | null> {
   return r.exitCode === 0 ? r.stdout.trim() : null;
 }
 
+/**
+ * Of `paths` (files, or directories with a trailing "/"), those with uncommitted changes: modified,
+ * staged, deleted or untracked. Empty outside a git repository. Read-only.
+ */
+export async function uncommittedPaths(root: string, paths: string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const r = await run(['git', ...SAFE_GIT, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...paths.slice(0, 500)], { cwd: root, timeoutMs: 10_000, maxOutputBytes: 1024 * 1024 });
+  if (r.exitCode !== 0) return [];
+  const out: string[] = [];
+  const parts = r.stdout.split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i]!;
+    if (entry.length < 4) continue;
+    out.push(entry.slice(3));
+    if (entry[0] === 'R' || entry[0] === 'C') i++; // rename/copy: the next field is the source path
+  }
+  return [...new Set(out)].sort();
+}
+
 /** sha256 per owned path (files only; directory entries ending in "/" are expanded lazily by callers). */
 export function hashFiles(root: string, files: string[]): Record<string, string | null> {
   const out: Record<string, string | null> = {};

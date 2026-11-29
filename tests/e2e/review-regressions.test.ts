@@ -45,6 +45,22 @@ describe('review regressions', { timeout: 240_000 }, () => {
     expect(existsSync(join(root, '.claude'))).toBe(false);
   });
 
+  it('plan create notes owned files that changed before the plan (work done first)', () => {
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src/a.js'), 'export const a = 1;\n');
+    git(['add', '-A']);
+    git(['commit', '-qm', 'init']);
+    expect(k(['init']).code).toBe(0);
+    const p = (files: string[], objective: string) => plan({ objective, tasks: [{ id: 'T1', title: 't', description: 'd', role: 'developer', files, acceptance: [{ kind: 'command', command: 'npm test' }] }] }, `${objective}.json`);
+    const clean = k(['plan', 'create', '--file', p(['src/a.js'], 'clean')]);
+    expect(clean.code).toBe(0);
+    expect(clean.out).not.toMatch(/uncommitted/);
+    writeFileSync(join(root, 'src/a.js'), 'export const a = 2;\n');
+    const dirty = k(['plan', 'create', '--file', p(['src/a.js'], 'dirty')]);
+    expect(dirty.code).toBe(0);
+    expect(dirty.out).toMatch(/1 owned file\(s\) already have uncommitted changes \(src\/a\.js\)/);
+  });
+
   it('a .kilamu/ shipped in the repository is ignored by hooks and refused by init', () => {
     mkdirSync(join(root, '.kilamu/logs'), { recursive: true });
     writeFileSync(join(root, '.kilamu/config.json'), '{"$(id)": 1}');
