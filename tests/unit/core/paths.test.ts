@@ -58,7 +58,9 @@ describe('safeResolve', () => {
     expect(safeResolve(alias, 'src/new.md')).toBe(join(alias, 'src', 'new.md'));
   });
 
-  it('reports unverifiable paths as UNSAFE_PATH, never a raw errno', () => {
+  // POSIX: lstat under a regular file is ENOTDIR. Windows reports ENOENT, so the walk stops at the
+  // (inside) file and the path is accepted, which is still contained.
+  it.skipIf(process.platform === 'win32')('reports unverifiable paths as UNSAFE_PATH, never a raw errno', () => {
     expect(() => safeResolve(root, 'src/a.ts/child')).toThrow(unsafe);
   });
 
