@@ -98,7 +98,7 @@ any non-terminal ─► CANCELLED
 
 | Hook | Behaviour | Cost when unused |
 |---|---|---|
-| SessionStart | On startup or resume, reconciles RUNNING/VERIFYING tasks that are orphaned: owned by this restarting session, by an ended session, or silent for 2 h. They are released to READY, and flagged *verify first* when their owned files changed or changes cannot be ruled out. Tasks of other live sessions are left alone. Then injects orientation text of about 1.5 K characters or less | Node start; no output when there is no active execution or no trusted `.kilamu/` |
+| SessionStart | On startup or resume, reconciles RUNNING/VERIFYING tasks that are orphaned: owned by this restarting session, by an ended session, or silent for 2 h. They are released to READY, and flagged *verify first* when their owned files changed or changes cannot be ruled out. Tasks of other live sessions are left alone. Then injects orientation text of about 1.5 K characters or less. With no active execution, it injects the engagement hint instead (about 470 characters, ADR-016; `hints.sessionStart`) | Node start; no output without a trusted `.kilamu/`, or with no active execution when `hints.sessionStart` is false |
 | PreCompact | Writes a checkpoint and prints compaction instructions that preserve execution state | Same |
 | TaskCompleted | Exit 2 keeps a `[kilamu:<id>]` team task open until it is VERIFIED (searched across all ACTIVE executions) | Same |
 | SessionEnd | Records that the session ended, so its orphaned tasks can be reconciled next time | Same |

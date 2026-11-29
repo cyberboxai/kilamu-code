@@ -93,3 +93,19 @@ Each decision is listed with its context, choice, rationale and consequences. Su
 - **Context.** Dogfooding showed natural-language queries surfacing docs and stopword matches instead of the relevant source files.
 - **Decision.** Drop English stopwords, OR the remaining terms, and apply Porter stemming. Index the file path with a bm25 weight of 3. Boost paths that name a query term and down-weight prose by 0.75.
 - **Consequences.** This is a heuristic. A regression test pins the motivating case.
+
+## ADR-016: Session-start engagement hint
+- **Context.** In the 70-trial A/B benchmark (`docs/COST_ENGINE.md`), the model never invoked a Kilamu skill on its own. That was 0 of 35 sessions, including a task with four independent deliverables that matches `orchestrate`'s `when_to_use`. SessionStart injected nothing without an ACTIVE execution. So the plugin's always-on cost (skill and agent listings, about 5K tokens) bought nothing: +6.9% cost, equal correctness.
+- **Decision.** In a trusted, initialised project with no ACTIVE execution, SessionStart injects a short hint, about 120 tokens (ESTIMATED as chars/4):
+  - which skill to invoke for multi-deliverable or cross-module work (`orchestrate`), failures (`investigate`) and impact questions (`understand-codebase`);
+  - when *not* to use Kilamu (small single-file edits).
+
+  The hint is on by default and switched off with `kilamu config set hints.sessionStart false`. While an execution is ACTIVE, the existing orientation text is injected instead.
+- **Rejected.**
+  - **A UserPromptSubmit classifier hook.** It is more targeted, but it runs on every prompt and needs a heuristic classifier with its own failure modes.
+  - **Longer skill descriptions.** They are already loaded every session and did not trigger invocation.
+- **Consequences.**
+  - Every session in an initialised project pays about 120 more tokens.
+  - The hint may over-trigger orchestration on small tasks, which costs more than it saves.
+  - Neither benefit nor harm is measured yet. Shipping as default-on is provisional until an A/B run with the hint (and an explicit-invocation arm) shows its effect.
+
