@@ -26,6 +26,8 @@ export interface Declaration {
 export interface SyntaxFacts {
   declarations: Declaration[];
   sites: CallSite[];
+  /** Declared function/class name → innermost enclosing declared callable (null at file level). */
+  nesting: Map<string, string | null>;
 }
 
 interface Open {
@@ -99,6 +101,7 @@ export function jsSyntaxFacts(tree: ParsedTree, lines: readonly string[], typesc
   const exportedNames = new Set<string>();
   const owners: Open[] = [];
   const scopes: Open[] = [];
+  const nesting = new Map<string, string | null>();
   /** `export …` or `export declare …` around a declaration (one or two parent hops; declarations are few). */
   const exportOf = (n: SyntaxNode): SyntaxNode | null => {
     const p = n.parent;
@@ -109,6 +112,7 @@ export function jsSyntaxFacts(tree: ParsedTree, lines: readonly string[], typesc
   const add = (name: string, kind: SymbolRecord['kind'], n: SyntaxNode) => {
     const span = exportOf(n) ?? n;
     declarations.push({ name, kind, lineStart: startLine(span), lineEnd: endLine(span), signature: sig(lines, span, n), exported: span !== n });
+    if (kind === 'function' || kind === 'class') nesting.set(name, innermost(owners, n.startIndex)?.name ?? null);
     if (kind === 'function') owners.push({ start: n.startIndex, end: n.endIndex, name });
   };
   const site = (line: number, qualifier: string | undefined, name: string, at: number) =>
@@ -160,6 +164,7 @@ export function jsSyntaxFacts(tree: ParsedTree, lines: readonly string[], typesc
           if (value && JS_FUNCTION_VALUES.has(value.type)) {
             const range = declarators.length === 1 ? span : d;
             declarations.push({ name: id.text, kind: 'function', lineStart: startLine(range), lineEnd: endLine(range), signature: sig(lines, range, d), exported: Boolean(exp) });
+            nesting.set(id.text, null); // file-level by construction (program or export)
             owners.push({ start: d.startIndex, end: d.endIndex, name: id.text });
           } else if (exp) {
             declarations.push({ name: id.text, kind: 'variable', lineStart: startLine(span), lineEnd: startLine(span), signature: sig(lines, span, d), exported: true });
@@ -173,7 +178,7 @@ export function jsSyntaxFacts(tree: ParsedTree, lines: readonly string[], typesc
     }
   }
   for (const d of declarations) if (exportedNames.has(d.name)) d.exported = true;
-  return { declarations, sites };
+  return { declarations, sites, nesting };
 }
 
 // ------------------------------------------------------------------------------------------- Python
@@ -204,6 +209,7 @@ export function pySyntaxFacts(tree: ParsedTree, lines: readonly string[]): Synta
   const sites: CallSite[] = [];
   const open: PyOpen[] = [];
   const handled = new Set<number>();
+  const nesting = new Map<string, string | null>(); // qualified names; nested defs are not symbols
 
   const enclosing = (at: number): PyOpen[] => {
     innermost(open, at);
@@ -221,6 +227,7 @@ export function pySyntaxFacts(tree: ParsedTree, lines: readonly string[]): Synta
     if (declared) {
       const kind = isClass ? 'class' : parent?.kind === 'class' ? 'method' : 'function';
       declarations.push({ name: qualified, kind, lineStart: startLine(span), lineEnd: endLine(def), signature: sig(lines, def), exported: !name.startsWith('_') });
+      if (kind !== 'method') nesting.set(qualified, chain.length ? chain[chain.length - 1]!.qualified || null : null);
     }
     open.push({ start: span.startIndex, end: span.endIndex, name, kind: isClass ? 'class' : 'def', qualified: declared && !isClass ? qualified : '' });
   };
@@ -245,13 +252,14 @@ export function pySyntaxFacts(tree: ParsedTree, lines: readonly string[]): Synta
       if (attr?.text && obj?.text) sites.push({ line: startLine(attr), qualifier: obj.text, name: attr.text, owner: ownerAt(node.startIndex) });
     }
   }
-  return { declarations, sites };
+  return { declarations, sites, nesting };
 }
 
 /**
  * Swap the heuristic declarations of `kinds` for the tree's (same names, exact ranges). When the tree
- * has syntax errors (`partial`), heuristic declarations the tree did not produce are kept, so damaged
- * or unsupported syntax (Flow annotations, say) loses nothing. Edges from or to a symbol of this file
+ * has syntax errors (`partial`), heuristic declarations the tree did not produce are kept (and the
+ * extractors take that file's calls from the line scanner), so damaged or unsupported syntax (Flow
+ * annotations, say) loses no declaration or call. Edges from or to a symbol of this file
  * that no longer exists (a class the heuristic saw inside a template string) are dropped.
  */
 export function replaceDeclarations(b: ResultBuilder, declarations: readonly Declaration[], kinds: ReadonlySet<SymbolRecord['kind']>, partial = false): void {

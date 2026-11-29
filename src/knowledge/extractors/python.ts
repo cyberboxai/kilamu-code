@@ -261,7 +261,9 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       const facts = pySyntaxFacts(tree, text.split('\n'));
       replaceDeclarations(b, facts.declarations, PY_DECLARATION_KINDS, tree.root.hasError);
       b.syntaxUsed = true;
-      emitCallEdges(b, facts.sites, { selfWords: PY_SELF, imported: importedFrom });
+      // A tree with syntax errors can hide calls inside ERROR nodes: use the line scanner for that file's calls.
+      if (tree.root.hasError) callEdges(b, code.split('\n').map(blankQuotedStrings), { selfWords: PY_SELF, imported: importedFrom });
+      else emitCallEdges(b, facts.sites, { selfWords: PY_SELF, imported: importedFrom }, facts.nesting);
     } finally {
       tree.dispose();
     }

@@ -87,11 +87,20 @@ export interface CallSite {
  * Resolve call sites (from the line scanner or a syntax tree) to CALLS edges, attributing each to the
  * innermost function/method whose range holds its line.
  */
-export function emitCallEdges(b: ResultBuilder, sites: readonly CallSite[], scope: Pick<CallScope, 'selfWords' | 'imported'>): void {
+export function emitCallEdges(
+  b: ResultBuilder, sites: readonly CallSite[], scope: Pick<CallScope, 'selfWords' | 'imported'>,
+  /** Exact nesting from a syntax tree: declared function/class name → enclosing callable (null at file level). */
+  nesting?: ReadonlyMap<string, string | null>,
+): void {
+  if (sites.length === 0) return;
   const rel = b.rel;
   const names = new Set(b.symbols.filter((s) => s.kind !== 'column' && s.kind !== 'endpoint').map((s) => s.name));
   const callers = b.symbols.filter(isCallable).sort((x, y) => x.lineStart - y.lineStart || y.lineEnd - x.lineEnd);
   if (callers.length === 0) return;
+  if (nesting) {
+    emitWithNesting(b, sites, scope, nesting, names, callers);
+    return;
+  }
   // A function/class nested in a callable is not file-level; inside its parent it shadows imports.
   const order = new Map(b.symbols.map((x, k) => [x, k]));
   const parentOf = (s: SymbolRecord): SymbolRecord | undefined => {
@@ -145,6 +154,65 @@ export function emitCallEdges(b: ResultBuilder, sites: readonly CallSite[], scop
     if (!target) continue;
     const src = symbolRef(rel, caller.name);
     if (target.ref === src) continue; // recursion adds no impact information
+    const key = `${src}\0${target.ref}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    b.edge(src, 'CALLS', target.ref, site.line, target.confidence);
+  }
+}
+
+/**
+ * Tree path: nesting is exact, so file-level names and shadows come from the tree instead of line
+ * containment (which was quadratic with many functions on one line, and wrong for same-line siblings).
+ * Every site carries its exact owner.
+ */
+function emitWithNesting(
+  b: ResultBuilder, sites: readonly CallSite[], scope: Pick<CallScope, 'selfWords' | 'imported'>,
+  nesting: ReadonlyMap<string, string | null>, names: ReadonlySet<string>, callers: readonly SymbolRecord[],
+): void {
+  const rel = b.rel;
+  const local = new Set<string>();
+  const nestedIn = new Map<string, Set<string>>(); // enclosing callable → simple names declared inside it
+  for (const s of b.symbols) {
+    if (s.kind !== 'function' && s.kind !== 'class') continue;
+    const parent = nesting.get(s.name) ?? null;
+    if (parent) {
+      const set = nestedIn.get(parent) ?? new Set<string>();
+      set.add(simple(s.name));
+      nestedIn.set(parent, set);
+    } else if (!s.name.includes('.')) local.add(s.name);
+  }
+  const byName = new Map(callers.map((c) => [c.name, c]));
+  const seen = new Set<string>();
+  for (const site of sites) {
+    const caller = site.owner ? byName.get(site.owner) : undefined;
+    if (!caller) continue;
+    let target: { ref: NodeRef; confidence: number } | null = null;
+    if (site.qualifier === undefined) {
+      let shadowed = false;
+      for (let p: string | null | undefined = caller.name, hops = 0; p && hops < 64; p = nesting.get(p), hops++) {
+        if (nestedIn.get(p)?.has(site.name)) { shadowed = true; break; }
+      }
+      if (!shadowed) {
+        if (local.has(site.name)) target = { ref: symbolRef(rel, site.name), confidence: CALL_CONF.local };
+        else {
+          const binding = scope.imported.get(site.name);
+          if (binding && binding.name !== '*' && binding.name !== 'default') target = { ref: symbolRef(binding.file, binding.name), confidence: CALL_CONF.imported };
+        }
+      }
+    } else if (scope.selfWords.has(site.qualifier)) {
+      const dot = caller.name.lastIndexOf('.');
+      const t = dot > 0 ? `${caller.name.slice(0, dot)}.${site.name}` : null;
+      if (t && names.has(t)) target = { ref: symbolRef(rel, t), confidence: CALL_CONF.local };
+    } else if (names.has(`${site.qualifier}.${site.name}`)) {
+      target = { ref: symbolRef(rel, `${site.qualifier}.${site.name}`), confidence: CALL_CONF.local };
+    } else {
+      const binding = scope.imported.get(site.qualifier);
+      if (binding?.name === '*') target = { ref: symbolRef(binding.file, site.name), confidence: CALL_CONF.imported };
+    }
+    if (!target) continue;
+    const src = symbolRef(rel, caller.name);
+    if (target.ref === src) continue;
     const key = `${src}\0${target.ref}`;
     if (seen.has(key)) continue;
     seen.add(key);

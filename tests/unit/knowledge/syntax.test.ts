@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ExtractResult } from '../../../src/knowledge/extractors/common.ts';
 import * as python from '../../../src/knowledge/extractors/python.ts';
-import { jsSyntaxFacts } from '../../../src/knowledge/extractors/syntax.ts';
+import { emitCallEdges } from '../../../src/knowledge/extractors/calls.ts';
+import { ResultBuilder } from '../../../src/knowledge/extractors/common.ts';
+import { jsSyntaxFacts, replaceDeclarations, JS_DECLARATION_KINDS } from '../../../src/knowledge/extractors/syntax.ts';
 import * as ts from '../../../src/knowledge/extractors/typescript.ts';
 import { Indexer } from '../../../src/knowledge/indexer.ts';
 import { KnowledgeGraph } from '../../../src/knowledge/query.ts';
@@ -87,6 +89,31 @@ describe.skipIf(!syntax)('Tree-sitter review regressions', () => {
     const up = ts.extract('src/UP.TS', src('interface IRepo { find(): void }', 'export class Svc extends Base implements IRepo { find() {} }'), withTree());
     expect(syms(up)).toEqual(expect.arrayContaining(['interface IRepo 1-1', 'class Svc 2-2 *', 'method Svc.find 2-2']));
     expect(up.edges.some((e) => e.rel === 'IMPLEMENTS' && e.dst === 'symbol:src/UP.TS#IRepo')).toBe(true);
+  });
+
+  it('resolves calls between functions on the same line, and keeps calls in files with syntax errors', () => {
+    expect(calls(ts.extract('src/one.js', 'function a(){return b()}function b(){return 1}function c(){return a()}\n', withTree())))
+      .toEqual(['a -> src/one.js#b', 'c -> src/one.js#a']);
+    const flow = ts.extract('src/flow.js', src('// @flow', 'export type Props = { n: number };', 'class Widget extends Component<Props> {', '  render(): Node { return helper(this.props); }', '}', 'export function helper(p: Props): string { return ""; }'), withTree());
+    expect(calls(flow)).toEqual(['Widget.render -> src/flow.js#helper']);
+  });
+
+  it('call resolution stays linear with thousands of functions on one line', () => {
+    const resolve = (n: number) => {
+      const text = `${Array.from({ length: n }, (_, i) => `function a${i}(b){return a${(i + 1) % n}(b)}`).join('')}\n`;
+      const tree = syntax!.parse('javascript', text)!;
+      try {
+        const facts = jsSyntaxFacts(tree, [text], false);
+        const b = new ResultBuilder('src/min.js');
+        replaceDeclarations(b, facts.declarations, JS_DECLARATION_KINDS);
+        emitCallEdges(b, facts.sites, { selfWords: new Set(['this']), imported: new Map() }, facts.nesting);
+        return b.edges.length;
+      } finally {
+        tree.dispose();
+      }
+    };
+    expect(resolve(2000)).toBe(2000);
+    scalesLinearly(resolve, 1000);
   });
 
   it('drops heuristic edges whose symbol the tree shows is not code (a class inside a template string)', () => {
