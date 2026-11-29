@@ -203,9 +203,10 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       const facts = jsSyntaxFacts(tree, text.split('\n'), grammar !== 'javascript');
       replaceDeclarations(b, facts.declarations, JS_DECLARATION_KINDS, tree.root.hasError);
       b.syntaxUsed = true;
-      // A tree with syntax errors can hide calls inside ERROR nodes: use the line scanner for that file's calls.
+      emitCallEdges(b, facts.sites, { selfWords: TS_SELF, imported: importedFrom }, facts.nesting);
+      // A tree with syntax errors (a real one, or a grammar gap such as a property named `abstract`) can
+      // hide calls inside ERROR nodes: add the line scanner's calls to the tree's (duplicates are skipped).
       if (tree.root.hasError) callEdges(b, skel, { selfWords: TS_SELF, imported: importedFrom, memberDeclarations: true, jsx: /\.[jt]sx$/i.test(rel) });
-      else emitCallEdges(b, facts.sites, { selfWords: TS_SELF, imported: importedFrom }, facts.nesting);
     } finally {
       tree.dispose();
     }
