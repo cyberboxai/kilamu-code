@@ -1,8 +1,8 @@
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runScript } from '../helpers/launcher.ts';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
 const BIN = join(REPO, 'bin', 'kilamu');
@@ -11,10 +11,10 @@ let root: string;
 let outside: string;
 
 const env = () => ({ ...process.env, KILAMU_PROJECT_DIR: root, CLAUDE_PROJECT_DIR: root, CLAUDE_ENV_FILE: '', KILAMU_SESSION_ID: 's1' });
-const k = (args: string[], stdin?: string) => spawnSync(BIN, args, { cwd: root, input: stdin, encoding: 'utf8', timeout: 60_000, env: env() });
+const k = (args: string[], stdin?: string) => runScript(BIN, args, { cwd: root, input: stdin, encoding: 'utf8', timeout: 60_000, env: env() });
 const read = (file: string, extra: Record<string, unknown> = {}, tool = 'Read') =>
   JSON.stringify({ session_id: 's1', cwd: root, tool_name: tool, tool_input: { file_path: file, ...extra }, tool_response: {} });
-const gate = (payload: string) => spawnSync('sh', [GATE], { cwd: root, input: payload, encoding: 'utf8', timeout: 60_000, env: env() });
+const gate = (payload: string) => runScript(GATE, [], { cwd: root, input: payload, encoding: 'utf8', timeout: 60_000, env: env() });
 const reads = () => (JSON.parse(k(['usage', '--json']).stdout) as { reads: Record<string, unknown> }).reads;
 
 beforeEach(() => {

@@ -1,16 +1,16 @@
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ENGAGEMENT_HINT } from '../../src/cli/hooks.ts';
+import { runScript } from '../helpers/launcher.ts';
 import { plan as makePlan, task } from '../helpers/plan.ts';
 
 const BIN = resolve(import.meta.dirname, '..', '..', 'bin', 'kilamu');
 let root: string;
 
 function k(args: string[], stdin?: string): { code: number | null; out: string; err: string } {
-  const r = spawnSync(BIN, args, {
+  const r = runScript(BIN, args, {
     cwd: root, input: stdin, encoding: 'utf8', timeout: 60_000,
     env: { ...process.env, KILAMU_PROJECT_DIR: root, CLAUDE_PROJECT_DIR: root, CLAUDE_ENV_FILE: '' },
   });

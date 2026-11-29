@@ -1,8 +1,8 @@
-import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runScript } from '../../helpers/launcher.ts';
 import { cmdStatuslineAdmin, pluginRootPointer, recordPluginRoot, shimPath, statuslineCommand, statuslineDiagnostic } from '../../../src/cli/statusline.ts';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
@@ -31,14 +31,14 @@ describe('update-safe statusline shim', () => {
     writeFileSync(join(v2, 'bin', 'kilamu'), '#!/bin/sh\necho "KILAMU v2 $1"\n');
     chmodSync(join(v2, 'bin', 'kilamu'), 0o755);
     recordPluginRoot(v2);
-    const r = spawnSync(shimPath(), [], { input: '{}', encoding: 'utf8' });
+    const r = runScript(shimPath(), [], { input: '{}', encoding: 'utf8' });
     expect(r.stdout.trim()).toBe('KILAMU v2 statusline');
   });
 
   it('falls back to the install-time root when the recorded root vanished', () => {
     cmdStatuslineAdmin(root, ['install', '--scope', 'project']);
     writeFileSync(pluginRootPointer(), '/nonexistent/plugin\n');
-    const r = spawnSync(shimPath(), [], { input: '{}', encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+    const r = runScript(shimPath(), [], { input: '{}', encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/KILAMU/);
   });

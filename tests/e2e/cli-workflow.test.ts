@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runScript } from '../helpers/launcher.ts';
 
 /**
  * End-to-end: drives the real `bin/kilamu` launcher against a throwaway git
@@ -13,7 +14,7 @@ const BIN = resolve(import.meta.dirname, '..', '..', 'bin', 'kilamu');
 let root: string;
 
 function k(args: string[], input?: string, extraEnv: Record<string, string> = { KILAMU_SESSION_ID: 's1' }): { code: number; out: string; err: string } {
-  const r = spawnSync(BIN, args, {
+  const r = runScript(BIN, args, {
     cwd: root,
     input,
     encoding: 'utf8',

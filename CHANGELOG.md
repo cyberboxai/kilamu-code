@@ -4,6 +4,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Windows CI** (Node 22). On Windows, `npm` and `npx` verification commands run through `node` with npm's CLI script, still without a shell. Other `.cmd`/`.bat` programs fail with an explanation.
 - **Knowledge graph: PHP.**
   - A new PHP extractor: symbols, imports, Laravel routes.
   - Laravel migrations are read as schema and indexed before code.

@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join, win32 } from 'node:path';
 import { KilamuError } from './errors.ts';
 
 /**
@@ -70,11 +72,59 @@ export function parseCommand(command: string): string[] {
   return argv;
 }
 
+/**
+ * Windows: `npm`/`npx` are `.cmd` shims, which Node only starts through a shell
+ * (CVE-2024-27980). Run npm's own CLI script with the current Node instead, so
+ * commands still never touch a shell. Other argv pass through unchanged; any
+ * other `.cmd`/`.bat` program fails to spawn and gets an explanatory error.
+ */
+export function windowsArgv(argv: string[], env: { platform: NodeJS.Platform; execPath: string; exists: (p: string) => boolean }): string[] {
+  if (env.platform !== 'win32' || argv.length === 0) return argv;
+  // Exact names only, as the verification policy allows them: `npm.cmd` / `NPM` stay unrewritten.
+  const tool = argv[0] === 'npm' || argv[0] === 'npx' ? argv[0] : null;
+  if (!tool) return argv;
+  const cli = join(dirname(env.execPath), 'node_modules', 'npm', 'bin', `${tool}-cli.js`);
+  return env.exists(cli) ? [env.execPath, cli, ...argv.slice(1)] : argv;
+}
+
+/**
+ * Windows: resolve a bare program name to an `.exe`/`.com` on PATH. Windows process search
+ * otherwise tries the working directory first, so a planted `go.exe` in the project would
+ * shadow the real tool. `.` and relative PATH entries are skipped. Null when not found.
+ */
+export function resolveWindowsProgram(cmd: string, pathEnv: string | undefined, exists: (p: string) => boolean): string | null {
+  const exts = /\.(exe|com)$/i.test(cmd) ? [''] : ['.exe', '.com'];
+  for (const dir of (pathEnv ?? '').split(';')) {
+    const d = dir.trim().replace(/^"|"$/g, '');
+    if (!d || !win32.isAbsolute(d)) continue;
+    for (const ext of exts) {
+      const candidate = win32.join(d, `${cmd}${ext}`);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+const WINDOWS_SHIM_HINT = ' (if it is a .cmd/.bat program: on Windows those cannot run without a shell, and Kilamu never uses one; '
+  + 'npm and npx are supported through node; use an .exe or `node <script>` for other tools)';
+
 export function run(argv: string[], opts: ExecOptions): Promise<ExecResult> {
   const timeoutMs = opts.timeoutMs ?? 10 * 60_000;
   const maxBytes = opts.maxOutputBytes ?? 8 * 1024 * 1024;
-  const [cmd, ...args] = argv;
-  if (!cmd) throw new KilamuError('UNSAFE_COMMAND', 'Empty argv');
+  if (argv.length === 0 || !argv[0]) throw new KilamuError('UNSAFE_COMMAND', 'Empty argv');
+  let [cmd, ...args] = windowsArgv(argv, { platform: process.platform, execPath: process.execPath, exists: existsSync }) as [string, ...string[]];
+  if (process.platform === 'win32' && !/[\\/]/.test(cmd)) {
+    const env = opts.env ?? process.env;
+    const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+    const resolved = resolveWindowsProgram(cmd, pathKey ? env[pathKey] : undefined, existsSync);
+    if (!resolved) {
+      return Promise.resolve({
+        argv, exitCode: null, signal: null, timedOut: false, durationMs: 0, stdout: '', truncated: false,
+        stderr: `spawn ${cmd} ENOENT: no ${cmd}.exe or ${cmd}.com on PATH${WINDOWS_SHIM_HINT}`,
+      });
+    }
+    cmd = resolved;
+  }
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new KilamuError('USAGE', 'timeout must be a positive number');
   const started = Date.now();
   const posix = process.platform !== 'win32';
@@ -127,7 +177,9 @@ export function run(argv: string[], opts: ExecOptions): Promise<ExecResult> {
         timedOut,
         durationMs: Date.now() - started,
         stdout: Buffer.concat(out).toString('utf8'),
-        stderr: spawnError ? `${Buffer.concat(err).toString('utf8')}${spawnError.message}` : Buffer.concat(err).toString('utf8'),
+        stderr: spawnError
+          ? `${Buffer.concat(err).toString('utf8')}${spawnError.message}`
+          : Buffer.concat(err).toString('utf8'),
         truncated,
       });
     };
