@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { safeResolve } from '../../../src/core/paths.ts';
+import { isSensitiveResolved, safeResolve } from '../../../src/core/paths.ts';
 
 let root: string;
 let outside: string;
@@ -73,5 +73,14 @@ describe('safeResolve', () => {
     symlinkSync(join(outside, 'not-yet.txt'), join(root, 'dangling.txt'));
     expect(() => safeResolve(root, 'dangling.txt')).toThrow(unsafe);
     expect(() => safeResolve(root, 'dangling.txt/child')).toThrow(unsafe);
+  });
+
+  it('isSensitiveResolved judges the name and the symlink target', () => {
+    writeFileSync(join(root, '.env'), 'K=v');
+    symlinkSync(join(root, '.env'), join(root, 'notes.md'));
+    expect(isSensitiveResolved(root, join(root, '.env'))).toBe(true);
+    expect(isSensitiveResolved(root, join(root, 'notes.md'))).toBe(true);
+    expect(isSensitiveResolved(root, join(root, 'src', 'a.ts'))).toBe(false);
+    expect(isSensitiveResolved(root, join(root, 'src', 'not-yet.ts'))).toBe(false);
   });
 });

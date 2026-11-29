@@ -4,7 +4,7 @@ import { KilamuError } from '../core/errors.ts';
 import { writeFileAtomic } from '../core/fsx.ts';
 import { newId, nowIso, sha256 } from '../core/ids.ts';
 import type { Logger } from '../core/log.ts';
-import { isSensitivePath, safeResolve, toRel } from '../core/paths.ts';
+import { isSensitiveResolved, safeResolve, toRel } from '../core/paths.ts';
 import { containsSecret, redact } from '../core/redact.ts';
 import type { MemoryCategory, MemoryItem, MemorySourceRef, MemoryValidation } from '../core/types.ts';
 import { parseJson, tx, type Db } from '../persistence/db.ts';
@@ -189,7 +189,7 @@ export class MemoryStore {
     }
     const rel = toRel(this.root, abs);
     if (rel === '') throw invalid(`sources[${idx}] must be a file, not the project root`);
-    if (isSensitivePath(rel)) throw new KilamuError('SENSITIVE_PATH', `sources[${idx}] is a sensitive path and cannot back a memory: ${rel}`);
+    if (isSensitiveResolved(this.root, abs)) throw new KilamuError('SENSITIVE_PATH', `sources[${idx}] is a sensitive path and cannot back a memory: ${rel}`);
     const lineStart = checkLine(`sources[${idx}].lineStart`, src.lineStart);
     const lineEnd = checkLine(`sources[${idx}].lineEnd`, src.lineEnd);
     if (lineStart !== undefined && lineEnd !== undefined && lineEnd < lineStart) throw invalid(`sources[${idx}].lineEnd < lineStart`);
@@ -208,7 +208,7 @@ export class MemoryStore {
       let current: string | null;
       try {
         const abs = safeResolve(this.root, s.path);
-        current = isSensitivePath(toRel(this.root, abs)) ? null : hashFile(abs);
+        current = isSensitiveResolved(this.root, abs) ? null : hashFile(abs);
       } catch {
         current = null;
       }

@@ -69,6 +69,9 @@ describe('MemoryStore.add', () => {
 
   it('rejects sensitive and escaping sources', () => {
     expect(() => p.store.add(input({ sources: [{ path: '.env' }] }))).toThrow(expect.objectContaining({ code: 'SENSITIVE_PATH' }));
+    writeFileSync(join(p.root, '.env'), 'API_KEY=x\n');
+    symlinkSync(join(p.root, '.env'), join(p.root, 'notes.md'));
+    expect(() => p.store.add(input({ sources: [{ path: 'notes.md' }] }))).toThrow(expect.objectContaining({ code: 'SENSITIVE_PATH' }));
     expect(() => p.store.add(input({ sources: [{ path: '../outside.ts' }] }))).toThrow(expect.objectContaining({ code: 'UNSAFE_PATH' }));
     expect(() => p.store.add(input({ sources: [{ path: 'src/cache.ts', lineStart: 5, lineEnd: 2 }] })))
       .toThrow(expect.objectContaining({ code: 'MEMORY_INVALID' }));

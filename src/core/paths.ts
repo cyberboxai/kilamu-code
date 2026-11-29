@@ -191,12 +191,23 @@ export function isIgnoredDir(name: string): boolean {
  * + realpath), refuses sensitive paths, bounded size. Callers must not echo
  * the content in error messages.
  */
+/**
+ * Sensitive by the path as named or by what it resolves to: a symlink `notes.md → .env` is sensitive.
+ * `abs` must already be contained (`safeResolve`). Unresolvable paths are judged by name only.
+ */
+export function isSensitiveResolved(root: string, abs: string): boolean {
+  if (isSensitivePath(toRel(root, abs))) return true;
+  try {
+    return existsSync(abs) && isSensitivePath(toRel(realpathSync(root), realpathSync(abs)));
+  } catch {
+    return false;
+  }
+}
+
 export function readProjectFile(root: string, rel: string, maxBytes = 8 * 1024 * 1024): string {
   const abs = safeResolve(root, rel);
   const r = toRel(root, abs);
-  // Check both the named path and what it resolves to (a symlink named notes.txt → .env).
-  const real = existsSync(abs) ? toRel(realpathSync(root), realpathSync(abs)) : r;
-  if (isSensitivePath(r) || isSensitivePath(real)) throw new KilamuError('SENSITIVE_PATH', `Refusing to read sensitive file ${r}`);
+  if (isSensitiveResolved(root, abs)) throw new KilamuError('SENSITIVE_PATH', `Refusing to read sensitive file ${r}`);
   if (!existsSync(abs) || !statSync(abs).isFile()) throw new KilamuError('NOT_FOUND', `File not found: ${r}`);
   if (statSync(abs).size > maxBytes) throw new KilamuError('INPUT_TOO_LARGE', `${r} exceeds ${maxBytes} bytes`);
   return readFileSync(abs, 'utf8');
