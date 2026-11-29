@@ -44,7 +44,8 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ PDF text via `pdftotext`
 - ✅ ORM and schema mappers for Prisma, TypeORM and ActiveRecord (`db/schema.rb`, migrations, models), plus a Ruby extractor. Code links to their columns, verified by a cross-stack impact test.
 - ✅ JPA/Hibernate entity mapping (Java and Kotlin)
-- ⏳ Tree-sitter parsers, call graphs, PHP ORMs (Doctrine, Eloquent)
+- ✅ PHP extractor with Laravel migrations, Eloquent and Doctrine (attributes)
+- ⏳ Tree-sitter parsers, call graphs
 
 ## Phase 6: Production readiness 🟡
 - ✅ Security review, with HIGH and MEDIUM findings fixed and regression-tested

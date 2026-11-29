@@ -30,12 +30,13 @@
 | Markdown/rst/txt | headings, links to repo files (DOCUMENTS) | structural-heuristic |
 | JSON/YAML/TOML/Dockerfile/compose | top-level keys, dependencies (DEPENDS_ON), compose services (CONNECTS_TO) | structural-heuristic |
 | PDF | text per page via `pdftotext`, page numbers kept | text-only |
-| Others (PHP, …) | full-text only | text-only |
+| PHP | namespaced classes/interfaces/traits/enums (EXTENDS/IMPLEMENTS), methods, functions, `use` imports (module refs; PSR-4 paths not resolved), Laravel `Route::` endpoints. Laravel migrations (`database/migrations/*.php`): `Schema::create`/`table`, `$table->…` columns, `foreignId()->constrained()`, `foreign()->references()->on()`, drop/rename/change (MIGRATES_TO). Eloquent models: `$table` or the default pluralised snake_case, `$fillable`, `belongsTo` foreign keys. Doctrine PHP 8 attributes: `#[ORM\Table]`, `#[ORM\Column]`, owning `#[ORM\ManyToOne]`/`#[ORM\OneToOne]` + `#[ORM\JoinColumn]` (Symfony underscore naming). ORM edges at ORM confidence | structural-heuristic |
+| Others | full-text only | text-only |
 
 Every heuristic edge has confidence < 1. **Kilamu does not claim semantic understanding.** Tree-sitter parsing is on the roadmap.
 
 ### Cross-layer linking
-Schema sources are indexed first: SQL, Prisma schemas, Rails schema snapshots and migrations. Then identifiers in code files are matched against known column names. Rails migrations are linked too, but only after all schema sources are in, so they never freeze an incomplete column set. Schema snapshots are not linked. Matching is snake-case-normalised, so `customerId` matches `customer_id`. Only names of at least 4 characters are considered, and a stoplist excludes generic names such as `name` and `status`. Each match yields `file REFERENCES column` at confidence 0.35.
+Schema sources are indexed first: SQL, Prisma schemas, Rails schema snapshots and migrations, Laravel migrations. Then identifiers in code files are matched against known column names. Rails migrations are linked too, but only after all schema sources are in, so they never freeze an incomplete column set. Schema snapshots are not linked. Matching is snake-case-normalised, so `customerId` matches `customer_id`. Only names of at least 4 characters are considered, and a stoplist excludes generic names such as `name` and `status`. Each match yields `file REFERENCES column` at confidence 0.35.
 
 ## Incremental indexing
 - Files come from `git ls-files -co --exclude-standard`. Without git, a walker applies IGNORED_DIRS and the root `.gitignore`.

@@ -6,6 +6,7 @@ import * as csharp from '../../../src/knowledge/extractors/csharp.ts';
 import * as go from '../../../src/knowledge/extractors/go.ts';
 import * as jvm from '../../../src/knowledge/extractors/jvm.ts';
 import * as markdown from '../../../src/knowledge/extractors/markdown.ts';
+import * as php from '../../../src/knowledge/extractors/php.ts';
 import * as prisma from '../../../src/knowledge/extractors/prisma.ts';
 import * as python from '../../../src/knowledge/extractors/python.ts';
 import * as ruby from '../../../src/knowledge/extractors/ruby.ts';
@@ -26,7 +27,7 @@ function expectHeuristic(r: ExtractResult): void {
 }
 
 describe('all extractors', () => {
-  it.each([cfamily, config, csharp, go, jvm, markdown, prisma, python, ruby, rust, sql, ts])('export an integer PARSER_VERSION', (m) => {
+  it.each([cfamily, config, csharp, go, jvm, markdown, php, prisma, python, ruby, rust, sql, ts])('export an integer PARSER_VERSION', (m) => {
     expect(Number.isInteger(m.PARSER_VERSION)).toBe(true);
     expect(m.PARSER_VERSION).toBeGreaterThan(0);
   });
@@ -799,5 +800,89 @@ describe('JPA review regressions', () => {
     expect(edge(j, 'column:team.org_code', 'REFERENCES', 'column:org.code')).toBeDefined();
     expect(edge(j, 'column:team.parent_code', 'REFERENCES', 'column:org.code')).toBeDefined();
     expect(cols(j, 'symbol:src/E.java#Note')).toEqual(['column:note.body', 'column:note.id', 'column:note.title']);
+  });
+});
+
+describe('PHP extractor (Laravel, Eloquent, Doctrine)', () => {
+  it('extracts namespaced classes, methods, functions, imports and Laravel routes; ignores # comments', () => {
+    const r = php.extract('app/Http/Controllers/OrderController.php', [
+      '<?php', 'namespace App\\Http\\Controllers;', 'use App\\Models\\Order;', 'use Illuminate\\Http\\Request as Req;',
+      '# class Ghost {}', 'final class OrderController extends Controller implements HasMiddleware, Countable', '{',
+      '    public function index(Req $r) { return Order::all(); }', '    private static function helper(): void {}', '}',
+      'function topLevel() {}', "Route::get('/orders/{id}', [OrderController::class, 'show']);", "Route::match(['get', 'post'], 'search', fn () => 1);", '',
+    ].join('\n'));
+    expect(sym(r, 'App\\Http\\Controllers\\OrderController')).toMatchObject({ kind: 'class', lineStart: 6, lineEnd: 10 });
+    expect(sym(r, 'App\\Http\\Controllers\\OrderController::index')).toMatchObject({ kind: 'method', exported: true });
+    expect(sym(r, 'App\\Http\\Controllers\\OrderController::helper')).toMatchObject({ exported: false });
+    expect(sym(r, 'App\\Http\\Controllers\\topLevel')).toMatchObject({ kind: 'function' });
+    expect(r.symbols.some((x) => x.name.includes('Ghost'))).toBe(false);
+    expect(edge(r, 'file:app/Http/Controllers/OrderController.php', 'IMPORTS', 'module:App.Models.Order')).toBeDefined();
+    expect(edge(r, 'symbol:app/Http/Controllers/OrderController.php#App\\Http\\Controllers\\OrderController', 'IMPLEMENTS', 'symbol:?#Countable')).toBeDefined();
+    expect(sym(r, 'GET /orders/{id}')).toMatchObject({ kind: 'endpoint' });
+    expect(sym(r, 'ANY /search')).toMatchObject({ kind: 'endpoint' });
+  });
+
+  it('reads Laravel migrations like DDL: columns, foreign keys, drops and renames', () => {
+    const rel = 'database/migrations/2026_11_01_000000_create_orders_table.php';
+    const r = php.extract(rel, [
+      '<?php', 'return new class extends Migration {', '    public function up(): void', '    {',
+      "        Schema::create('orders', function (Blueprint $table) {", '            $table->id();',
+      "            $table->foreignId('account_id')->constrained()->cascadeOnDelete();", "            $table->foreignId('buyer_id')->constrained('users');",
+      "            $table->unsignedBigInteger('team_ref');", "            $table->foreign('team_ref')->references('code')->on('teams');",
+      "            $table->string('status', 20)->default('open');", "            $table->morphs('commentable');", '            $table->timestamps();',
+      "            $table->index(['status']);", '        });',
+      "        Schema::table('users', function (Blueprint $table) {", "            $table->dropColumn(['legacy_flag', 'nick']);",
+      "            $table->renameColumn('mail', 'email');", "            $table->string('name', 100)->change();", '        });', '    }', '};', '',
+    ].join('\n'));
+    const f = `file:${rel}`;
+    expect(sym(r, 'orders')).toMatchObject({ kind: 'table' });
+    for (const c of ['id', 'account_id', 'buyer_id', 'team_ref', 'status', 'commentable_id', 'commentable_type', 'created_at', 'updated_at']) {
+      expect(sym(r, `orders.${c}`), c).toMatchObject({ kind: 'column' });
+    }
+    expect(edge(r, 'column:orders.account_id', 'REFERENCES', 'column:accounts.id')).toBeDefined();
+    expect(edge(r, 'column:orders.buyer_id', 'REFERENCES', 'column:users.id')).toBeDefined();
+    expect(edge(r, 'column:orders.team_ref', 'REFERENCES', 'column:teams.code')).toBeDefined();
+    for (const c of ['legacy_flag', 'nick', 'mail', 'name']) expect(edge(r, f, 'MIGRATES_TO', `column:users.${c}`), c).toBeDefined();
+    expect(sym(r, 'users.email')).toMatchObject({ kind: 'column' });
+    expect(sym(r, 'users.name')).toBeUndefined();
+    expect(r.symbols.some((x) => x.name === 'orders.status' && x.kind !== 'column')).toBe(false);
+    expect(r.symbols.some((x) => /\.(index|change)$/.test(x.name))).toBe(false);
+  });
+
+  it('maps Eloquent models: default and explicit tables, $fillable, belongsTo', () => {
+    const r = php.extract('app/Models/OrderItem.php', [
+      '<?php', 'namespace App\\Models;', 'class OrderItem extends Model', '{',
+      "    protected $fillable = [", "        'quantity',", "        'price_cents',", '    ];',
+      '    public function order() { return $this->belongsTo(Order::class); }',
+      "    public function buyer() { return $this->belongsTo(User::class, 'buyer_ref'); }", '}',
+      'class Category extends Model { protected $table = \'shop_categories\'; }', '',
+    ].join('\n'));
+    const S = 'symbol:app/Models/OrderItem.php#App\\Models\\OrderItem';
+    expect(edge(r, S, 'READS', 'table:order_items')?.confidence).toBeLessThanOrEqual(0.6);
+    for (const c of ['quantity', 'price_cents', 'order_id', 'buyer_ref']) expect(edge(r, S, 'READS', `column:order_items.${c}`), c).toBeDefined();
+    expect(edge(r, 'column:order_items.order_id', 'REFERENCES', 'table:orders')).toBeDefined();
+    expect(edge(r, 'column:order_items.buyer_ref', 'REFERENCES', 'table:users')).toBeDefined();
+    expect(edge(r, 'symbol:app/Models/OrderItem.php#App\\Models\\Category', 'READS', 'table:shop_categories')).toBeDefined();
+  });
+
+  it('maps Doctrine attribute entities; unmapped properties and inverse sides are not columns', () => {
+    const r = php.extract('src/Entity/Order.php', [
+      '<?php', 'namespace App\\Entity;', 'use Doctrine\\ORM\\Mapping as ORM;',
+      '#[ORM\\Entity(repositoryClass: OrderRepository::class)]', "#[ORM\\Table(name: 'shop_orders')]", 'class Order', '{',
+      '    #[ORM\\Id]', '    #[ORM\\GeneratedValue]', '    #[ORM\\Column]', '    private ?int $id = null;',
+      "    #[ORM\\Column(name: 'total_cents', type: 'integer')]", '    private int $totalCents = 0;',
+      '    #[ORM\\Column]', '    private ?string $createdBy = null;',
+      '    #[ORM\\ManyToOne(targetEntity: Customer::class, inversedBy: \'orders\')]', "    #[ORM\\JoinColumn(name: 'customer_ref', referencedColumnName: 'id')]", '    private ?Customer $customer = null;',
+      '    #[ORM\\ManyToOne]', '    private ?SalesRep $salesRep = null;',
+      "    #[ORM\\OneToMany(mappedBy: 'order', targetEntity: LineItem::class)]", '    private Collection $items;',
+      '    private array $cache = [];', '    public function getId(): ?int { return $this->id; }', '}', '',
+    ].join('\n'));
+    const S = 'symbol:src/Entity/Order.php#App\\Entity\\Order';
+    expect(edge(r, S, 'READS', 'table:shop_orders')).toBeDefined();
+    const cols = r.edges.filter((e) => e.src === S && e.dst.startsWith('column:')).map((e) => e.dst).sort();
+    expect(cols).toEqual(['column:shop_orders.created_by', 'column:shop_orders.customer_ref', 'column:shop_orders.id', 'column:shop_orders.sales_rep_id', 'column:shop_orders.total_cents']);
+    expect(edge(r, 'column:shop_orders.customer_ref', 'REFERENCES', 'column:customer.id')).toBeDefined();
+    expect(edge(r, 'column:shop_orders.sales_rep_id', 'REFERENCES', 'column:sales_rep.id')).toBeDefined();
+    expectHeuristic(r);
   });
 });
