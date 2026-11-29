@@ -736,3 +736,68 @@ describe('JPA / Hibernate entities in the JVM extractor', () => {
     expect(edge(r, 'column:team.org_code', 'REFERENCES', 'column:orgs.code')).toBeDefined();
   });
 });
+
+describe('JPA review regressions', () => {
+  const cols = (r: ExtractResult, src: string) => r.edges.filter((e) => e.src === src && e.rel === 'READS' && e.dst.startsWith('column:')).map((e) => e.dst).sort();
+  it('ignores statements in method bodies, nested classes and companion objects', () => {
+    const j = jvm.extract('src/A.java', [
+      '@Entity', 'public class Person {', '  @Id private Long id;', '  private String name;',
+      '  public boolean equals(Object o) {', '    String tmp = "x";', '    return false;', '  }',
+      '  public static class Addr {', '    private String street;', '  }', '}', '',
+    ].join('\n'));
+    expect(cols(j, 'symbol:src/A.java#Person')).toEqual(['column:person.id', 'column:person.name']);
+    const k = jvm.extract('src/A.kt', [
+      '@Entity', 'class A(@Id val id: Long) {', '  var active = true',
+      '  fun total(): Int {', '    val sum: Int = 1', '    return sum', '  }',
+      '  val fullName: String get() = "x"',
+      '  companion object {', '    val log: String = "l"', '  }', '}', '',
+    ].join('\n'));
+    expect(cols(k, 'symbol:src/A.kt#A')).toEqual(['column:a.active', 'column:a.id']);
+  });
+
+  it('a Kotlin entity without a body does not take the next class\'s properties', () => {
+    const k = jvm.extract('src/B.kt', ['@Entity', 'class A(@Id val id: Long)', '', 'class B {', '  val foo: String = ""', '}', ''].join('\n'));
+    expect(cols(k, 'symbol:src/B.kt#A')).toEqual(['column:a.id']);
+  });
+
+  it('reads only top-level name arguments, never those of nested annotations', () => {
+    const j = jvm.extract('src/C.java', [
+      '@Entity', '@Table(indexes = @Index(name = "idx_email", columnList = "email"))', 'class Account { @Id private Long id; }',
+      '@Entity', '@Table(uniqueConstraints = @UniqueConstraint(name = "uk_x", columnNames = "a"), name = "accts")', 'class Acct {', '  @Id private Long id;',
+      '  @ManyToOne @JoinColumn(foreignKey = @ForeignKey(name = "fk_line_order")) private Account owner;', '}', '',
+    ].join('\n'));
+    expect(edge(j, 'symbol:src/C.java#Account', 'READS', 'table:account')).toBeDefined();
+    expect(edge(j, 'symbol:src/C.java#Acct', 'READS', 'table:accts')).toBeDefined();
+    expect(edge(j, 'symbol:src/C.java#Acct', 'READS', 'column:accts.owner_id')).toBeDefined();
+    expect(j.edges.some((e) => /idx_email|uk_x|fk_line_order/.test(e.dst))).toBe(false);
+  });
+
+  it('keeps multi-line class annotations, in any order', () => {
+    const j = jvm.extract('src/D.java', ['@Entity', '@Table(', '    name = "shop_orders")', 'public class Order {', '  @Id private Long id;', '}', '',
+      '@Table(', '  name = "carts"', ')', '@Entity', 'class Cart { @Id private Long id; }', ''].join('\n'));
+    expect(edge(j, 'symbol:src/D.java#Order', 'READS', 'table:shop_orders')).toBeDefined();
+    expect(edge(j, 'symbol:src/D.java#Cart', 'READS', 'table:carts')).toBeDefined();
+    expect(edge(j, 'symbol:src/D.java#Cart', 'READS', 'column:carts.id')).toBeDefined();
+  });
+
+  it('applies @Entity(name), Spring\'s physical naming to explicit names, SINGLE_TABLE inheritance and the target @Id', () => {
+    const j = jvm.extract('src/E.java', [
+      '@Entity(name = "Customer") class CustomerEntity { @Id private Long id; }',
+      '@Entity @Table(name = "ShopOrders") class Order { @Id private Long id; }',
+      '@Entity class Animal { @Id private Long id; }',
+      '@Entity class Dog extends Animal { private String breed; }',
+      '@Entity @Inheritance(strategy = InheritanceType.JOINED) class Vehicle { @Id private Long id; }',
+      '@Entity class Car extends Vehicle { private int doors; }',
+      '@Entity class Org { @Id private String code; }',
+      '@Entity class Team {', '  @Id private Long id;', '  @ManyToOne @JoinColumn private Org org;', '  @ManyToOne private Org parent;', '}',
+      '@Entity class Note {', '  @Id private Long id;', '  @Column(columnDefinition = "text default \'(\'") private String body;', '  private String title;', '}', '',
+    ].join('\n'));
+    expect(edge(j, 'symbol:src/E.java#CustomerEntity', 'READS', 'table:customer')).toBeDefined();
+    expect(edge(j, 'symbol:src/E.java#Order', 'READS', 'table:shop_orders')).toBeDefined();
+    expect(edge(j, 'symbol:src/E.java#Dog', 'READS', 'column:animal.breed')).toBeDefined();
+    expect(edge(j, 'symbol:src/E.java#Car', 'READS', 'column:car.doors')).toBeDefined();
+    expect(edge(j, 'column:team.org_code', 'REFERENCES', 'column:org.code')).toBeDefined();
+    expect(edge(j, 'column:team.parent_code', 'REFERENCES', 'column:org.code')).toBeDefined();
+    expect(cols(j, 'symbol:src/E.java#Note')).toEqual(['column:note.body', 'column:note.id', 'column:note.title']);
+  });
+});
