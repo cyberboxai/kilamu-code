@@ -31,7 +31,10 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Budget estimates, budget stop, model policy, cost per verified task
 - ✅ Local deterministic benchmarks (`npm run bench`)
 - ✅ A/B benchmark harness (`scripts/ab-bench.ts`). First run on 2026-11-26: 3 tasks × 3 runs, 18/18 verified, overhead measured. Results are in `docs/COST_ENGINE.md`.
-- ⏳ A/B benchmark at full protocol scale: remaining task kinds, a task large enough for SUBAGENT mode, N ≥ 5, randomised arm order, isolated user config.
+- ✅ A/B harness v2: 7 fixtures with reference solutions proven by tests, tracked-files-only trials, seeded arm order, `--isolate`, engagement tracking
+- ✅ A/B benchmark at full protocol scale (2026-11-29): 70 trials, 35/35 verified per arm. Kilamu costs +6.9% and engaged in 0/35 sessions
+- ⏳ Kilamu engagement: make the plugin get used when it should (SessionStart hint or prompt hook) and benchmark the overhead
+- ⏳ A/B arm with explicit `/kilamu-code:orchestrate`, plus a wider trial allow-list (`sed`, `python3`, in-directory shell compounds)
 
 ## Phase 4: Persistent execution ✅
 - ✅ Durable state, checkpoints, bounded retries, attempt-bound verification
@@ -42,7 +45,8 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Heuristic extractors for TS/JS, Python, Go, Rust, JVM, C-family, C#, SQL, Markdown, config
 - ✅ SQL schema intelligence, cross-layer impact (customer_id fixture across 6 layers)
 - ✅ PDF text via `pdftotext`
-- ⏳ Tree-sitter parsers, call graphs, ORM mappers beyond Django and SQLAlchemy
+- ✅ ORM and schema mappers for Prisma, TypeORM and ActiveRecord (`db/schema.rb`, migrations, models), plus a Ruby extractor. Code links to their columns, verified by a cross-stack impact test.
+- ⏳ Tree-sitter parsers, call graphs, Hibernate/JPA mapping
 
 ## Phase 6: Production readiness 🟡
 - ✅ Security review, with HIGH and MEDIUM findings fixed and regression-tested
@@ -53,8 +57,7 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Update-safe statusline shim (R-07)
 
 ## Next up (priority order)
-0. Cut `kilamu` process start-up (about 1–1.4 s per hook and CLI call, MEASURED): lazy-load command and module imports, and add slim hook entries like `src/context/read-hook-main.ts`.
-1. Extend the A/B fixtures (schema, security, log triage, one multi-file task that triggers SUBAGENT) and re-run at N ≥ 5. Tune mode thresholds from the data.
+1. Fix Kilamu engagement: it was never invoked in 35 A/B sessions. Then re-run the A/B with an explicit-invocation arm (needs consent). Tune mode thresholds from the data.
 2. Live TEAM-mode execution test with Agent Teams in an interactive session.
 3. Live validation of PostToolUse compression and SessionEnd.
 4. Tree-sitter extractors for TS/JS and Python.

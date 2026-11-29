@@ -6,7 +6,9 @@ import * as csharp from './csharp.ts';
 import * as go from './go.ts';
 import * as jvm from './jvm.ts';
 import * as markdown from './markdown.ts';
+import * as prisma from './prisma.ts';
 import * as python from './python.ts';
+import * as ruby from './ruby.ts';
 import * as rust from './rust.ts';
 import * as sql from './sql.ts';
 import * as typescript from './typescript.ts';
@@ -35,6 +37,8 @@ export const EXTRACTORS: Partial<Record<Language, Extractor>> = {
   c: CF, cpp: CF,
   csharp: asExtractor(csharp),
   sql: asExtractor(sql),
+  prisma: asExtractor(prisma),
+  ruby: asExtractor(ruby),
   markdown: MD, rst: MD,
   json: CFG, yaml: CFG, toml: CFG, dockerfile: CFG, terraform: CFG,
 };

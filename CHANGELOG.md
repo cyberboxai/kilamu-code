@@ -5,11 +5,37 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 ## [Unreleased]
 ### Added
 - **Duplicate-read measurement (ADR-017).** An opt-in PostToolUse hook on `Read` (`context.trackReads`) records reads per session. `kilamu usage` reports repeats and unchanged repeats (MEASURED), and schema v3 adds `file_reads.unchanged_repeats`. The hook never changes tool output.
+- **SessionStart engagement hint (ADR-016).** In an initialised project with no active execution, Kilamu tells the model when to use `orchestrate`, `investigate` and `understand-codebase`, and when not to. It is about 120 tokens, on by default, and switched off with `kilamu config set hints.sessionStart false`. Its effect is not yet benchmarked.
+- **Knowledge graph: Prisma, TypeORM and ActiveRecord.**
+  - Prisma: a new `prisma` language and extractor (models, `@map`/`@@map`, `@relation` foreign keys).
+  - TypeORM: `@Entity` mapping in the TS/JS extractor, which moves to parser version 2 (re-indexes TS/JS).
+  - Ruby: a new extractor for classes, modules and methods, plus ActiveRecord `db/schema.rb`, migrations and models.
+  - `kilamu impact` now follows a column across all of these stacks.
+- **A/B harness v3.** New options: `--arms A,B,C` (arm C invokes `/kilamu-code:orchestrate` explicitly), `--plugin-ref <git ref>` (stage the plugin from a branch, with the commit recorded and reused on resume) and `--tool-profile wide|narrow` (`wide` removes the shared denial churn). The default two-arm order is unchanged for a given seed.
+- Full A/B benchmark run (70 trials, `docs/benchmarks/ab-2026-11-29-04-44-14.*`). Correctness was equal at 35/35 per arm. Kilamu as installed costs +6.9% and was never engaged. Details are in `docs/COST_ENGINE.md`.
+- A/B harness v2: 4 new fixtures (`schema-rename`, `security-fix`, `log-triage`, `multi-feature`), plus reference solutions for all 7 that tests prove solvable. Also new: seeded arm-order shuffling (`--seed`), `--isolate`, per-trial loaded plugins and Kilamu engagement from `stream-json`.
 - GitHub Actions CI: typecheck and tests on Linux and macOS × Node 22 and 24, plus `claude plugin validate`. Actions are SHA-pinned, with a read-only token.
 - First A/B benchmark run against plain Claude Code (`docs/benchmarks/ab-2026-11-26-07-11-19.{json,md}`). Results and caveats are in `docs/COST_ENGINE.md`.
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
 
 ### Fixed
+- **Start-up time (ADR-018).** Every `kilamu` process used to load nearly the whole CLI, taking about 1.3 s. Now:
+  - hooks use a lighter `CoreApp`, and commands load on demand;
+  - in a project without Kilamu, hooks finish without loading the hook modules;
+  - the launcher starts one Node process instead of two.
+
+  Times, MEASURED, side by side: SessionStart in a project without Kilamu 1.27 s → 0.55 s; hooks with Kilamu about 1.29 s → 0.86 s; statusline 1.34 s → 0.93 s; `version` 1.35 s → 0.55 s.
+- **CLI lookup.** Commands are looked up with `Object.hasOwn`, so names like `constructor` are reported as unknown.
+- **Hook failures.** Every failure inside `kilamu hook` exits 0, never a hook error. That includes an oversized stdin payload and a failed import.
+- **Cross-layer linking.** Indexing now covers every schema source before any code file. Previously a code file indexed before a non-SQL schema source (for example `prisma/schema.prisma`) missed its columns for that run.
+- **Trial inputs.** The A/B harness copies only a fixture's git-visible files, so ignored local state no longer leaks into trials.
+- **Tamper check.** The hash now covers nested directories and uses the trial copy as its baseline.
+- **Plugin copy.** Arm B gets a staged copy of the plugin instead of the repository root, which kept the reference solutions discoverable.
+- **Isolation.** `--isolate` aborts when arm B does not load exactly arm A's plugins plus Kilamu.
+- **Built-in plugins.** Built-ins that differ between arms (`cc-plugin-*`) are tolerated and recorded. The easel chart tool is disallowed in both arms. Denied tool calls are recorded per trial.
+- **Trial environment.** Trials no longer inherit the parent Claude Code session's environment: session id, messaging socket, Agent Teams flag and `KILAMU_SESSION_ID`.
+- **Missing costs.** Timed-out sessions keep their partial stream, and missing costs are reported, not counted as 0.
+- **Log-triage log.** The log is no longer dropped by the `*.log` ignore rule.
 - `scripts/ab-bench.ts` records the output directory relative to the repository, so result files do not leak absolute local paths.
 
 ## [0.1.0] — 2026-11-25

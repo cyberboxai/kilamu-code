@@ -42,6 +42,13 @@ export interface KilamuConfig {
     /** Minimum confidence required to promote to a reusable pattern. */
     promotionConfidence: number;
   };
+  hints: {
+    /**
+     * At session start with no ACTIVE execution, tell the model when to use Kilamu's skills
+     * (about 120 tokens, ESTIMATED as chars/4). Without it the model never chose a Kilamu skill in the A/B benchmark.
+     */
+    sessionStart: boolean;
+  };
 }
 
 export const DEFAULT_CONFIG: KilamuConfig = {
@@ -80,6 +87,9 @@ export const DEFAULT_CONFIG: KilamuConfig = {
   },
   memory: {
     promotionConfidence: 0.8,
+  },
+  hints: {
+    sessionStart: true,
   },
 };
 

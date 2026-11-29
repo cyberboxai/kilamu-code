@@ -6,7 +6,9 @@ import * as csharp from '../../../src/knowledge/extractors/csharp.ts';
 import * as go from '../../../src/knowledge/extractors/go.ts';
 import * as jvm from '../../../src/knowledge/extractors/jvm.ts';
 import * as markdown from '../../../src/knowledge/extractors/markdown.ts';
+import * as prisma from '../../../src/knowledge/extractors/prisma.ts';
 import * as python from '../../../src/knowledge/extractors/python.ts';
+import * as ruby from '../../../src/knowledge/extractors/ruby.ts';
 import * as rust from '../../../src/knowledge/extractors/rust.ts';
 import * as sql from '../../../src/knowledge/extractors/sql.ts';
 import * as ts from '../../../src/knowledge/extractors/typescript.ts';
@@ -24,7 +26,7 @@ function expectHeuristic(r: ExtractResult): void {
 }
 
 describe('all extractors', () => {
-  it.each([cfamily, config, csharp, go, jvm, markdown, python, rust, sql, ts])('export an integer PARSER_VERSION', (m) => {
+  it.each([cfamily, config, csharp, go, jvm, markdown, prisma, python, ruby, rust, sql, ts])('export an integer PARSER_VERSION', (m) => {
     expect(Number.isInteger(m.PARSER_VERSION)).toBe(true);
     expect(m.PARSER_VERSION).toBeGreaterThan(0);
   });
@@ -34,7 +36,7 @@ describe('languages', () => {
   it.each([
     ['a.ts', 'typescript'], ['a.tsx', 'tsx'], ['a.mjs', 'javascript'], ['a.cjs', 'javascript'], ['a.jsx', 'jsx'], ['a.py', 'python'],
     ['a.go', 'go'], ['a.rs', 'rust'], ['A.java', 'java'], ['a.kt', 'kotlin'], ['a.h', 'c'], ['a.hpp', 'cpp'], ['a.cc', 'cpp'],
-    ['a.cs', 'csharp'], ['a.rb', 'ruby'], ['a.php', 'php'], ['a.sql', 'sql'], ['a.mdx', 'markdown'], ['a.rst', 'rst'], ['a.txt', 'text'],
+    ['a.cs', 'csharp'], ['a.rb', 'ruby'], ['a.php', 'php'], ['a.sql', 'sql'], ['prisma/schema.prisma', 'prisma'], ['a.mdx', 'markdown'], ['a.rst', 'rst'], ['a.txt', 'text'],
     ['a.json', 'json'], ['a.yml', 'yaml'], ['a.toml', 'toml'], ['ops/Dockerfile', 'dockerfile'], ['Dockerfile.dev', 'dockerfile'],
     ['main.tf', 'terraform'], ['a.pdf', 'pdf'], ['Makefile', 'other'],
   ])('%s → %s', (rel, lang) => expect(detectLanguage(rel)).toBe(lang));
@@ -361,5 +363,310 @@ describe('systems-language extractors', () => {
     expect(sym(r, 'Svc.Dispose')).toMatchObject({ kind: 'method', exported: true });
     expect(edge(r, 'symbol:Svc.cs#Svc', 'EXTENDS', 'symbol:?#BaseSvc')).toBeDefined();
     expect(edge(r, 'symbol:Svc.cs#Svc', 'IMPLEMENTS', 'symbol:?#IDisposable')).toBeDefined();
+  });
+});
+
+describe('Prisma extractor', () => {
+  const r = prisma.extract('prisma/schema.prisma', `
+// datasource db { provider = "postgresql" }
+model Account {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique /// login
+  tags      String[]
+  customers Customer[]
+}
+
+model Customer {
+  id         Int      @id
+  accountId  Int      @map("account_id")
+  account    Account  @relation(fields: [accountId], references: [id])
+  status     Status   @default(ACTIVE)
+  @@map("crm_customers")
+  @@index([accountId])
+}
+
+enum Status {
+  ACTIVE
+  CLOSED
+}
+`);
+  it('maps models to tables and scalar fields (incl. @map and scalar lists) to columns at schema confidence', () => {
+    expect(sym(r, 'account')).toMatchObject({ kind: 'table' });
+    expect(sym(r, 'crm_customers')).toMatchObject({ kind: 'table' });
+    expect(sym(r, 'Customer')).toMatchObject({ kind: 'class' });
+    expect(edge(r, 'file:prisma/schema.prisma', 'DEFINES', 'table:crm_customers')?.confidence).toBeGreaterThan(0.9);
+    for (const c of ['account.id', 'account.email', 'account.tags', 'crm_customers.account_id', 'crm_customers.status']) {
+      expect(sym(r, c), c).toMatchObject({ kind: 'column' });
+    }
+    expect(sym(r, 'Status')).toMatchObject({ kind: 'type' });
+    expectHeuristic(r);
+  });
+  it('turns @relation(fields, references) into a foreign key on the mapped column, and skips relation lists', () => {
+    expect(edge(r, 'column:crm_customers.account_id', 'REFERENCES', 'column:account.id')).toBeDefined();
+    expect(r.symbols.some((x) => x.name === 'account.customers' || x.name === 'crm_customers.account')).toBe(false);
+    expect(r.symbols.some((x) => x.name.includes('@@'))).toBe(false);
+  });
+});
+
+describe('Ruby / ActiveRecord extractor', () => {
+  const schema = ruby.extract('db/schema.rb', `
+ActiveRecord::Schema[7.1].define(version: 2026_11_01_000000) do
+  create_table "accounts", force: :cascade do |t|
+    t.string "email", null: false # login
+    t.timestamps
+  end
+
+  create_table "orders", force: :cascade do |t|
+    t.references "account", null: false, foreign_key: true
+    t.references "commentable", polymorphic: true
+    t.bigint "buyer_id"
+    t.index ["buyer_id"], name: "index_orders_on_buyer_id"
+  end
+
+  create_table "settings", id: false do |t|
+    t.string "key"
+  end
+
+  add_foreign_key "orders", "accounts", column: "buyer_id"
+end
+`);
+  it('reads create_table / t.<type> / t.references / t.timestamps like DDL, with the implicit id', () => {
+    expect(sym(schema, 'accounts')).toMatchObject({ kind: 'table' });
+    for (const c of ['accounts.id', 'accounts.email', 'accounts.created_at', 'accounts.updated_at', 'orders.account_id', 'orders.commentable_id', 'orders.commentable_type', 'orders.buyer_id']) {
+      expect(sym(schema, c), c).toMatchObject({ kind: 'column' });
+    }
+    expect(sym(schema, 'settings.id')).toBeUndefined();
+    expect(sym(schema, 'orders.index')).toBeUndefined();
+    expect(edge(schema, 'table:orders', 'DEFINES', 'column:orders.account_id')?.confidence).toBeGreaterThan(0.9);
+  });
+  it('turns foreign_key: true and add_foreign_key into REFERENCES edges', () => {
+    expect(edge(schema, 'column:orders.account_id', 'REFERENCES', 'column:accounts.id')).toBeDefined();
+    expect(edge(schema, 'column:orders.buyer_id', 'REFERENCES', 'column:accounts.id')).toBeDefined();
+    expect(edge(schema, 'column:orders.commentable_id', 'REFERENCES', 'column:commentables.id')).toBeUndefined();
+  });
+  it('marks migrations with MIGRATES_TO', () => {
+    const mig = ruby.extract('db/migrate/20261101_add_status.rb', `
+class AddStatusToOrders < ActiveRecord::Migration[7.1]
+  def change
+    add_column :orders, :status, :string
+    add_reference :orders, :account, foreign_key: { to_table: :accounts }
+  end
+end
+`);
+    expect(edge(mig, 'file:db/migrate/20261101_add_status.rb', 'MIGRATES_TO', 'column:orders.status')).toBeDefined();
+    expect(edge(mig, 'column:orders.account_id', 'REFERENCES', 'column:accounts.id')).toBeDefined();
+  });
+  it('maps models to default or explicit tables and belongs_to to foreign-key columns at ORM confidence', () => {
+    const m = ruby.extract('app/models/order.rb', `
+class Order < ApplicationRecord
+  belongs_to :account
+  belongs_to :buyer, class_name: "Account", foreign_key: "buyer_id"
+
+  def total=(value)
+    @total = value
+  end
+
+  def paid? = status == "paid"
+
+  def self.recent
+    where(created_at: 1.week.ago..)
+  end
+end
+
+class LineItem < ApplicationRecord
+  self.table_name = "order_lines"
+end
+`);
+    expect(edge(m, 'symbol:app/models/order.rb#Order', 'READS', 'table:orders')?.confidence).toBeLessThanOrEqual(0.6);
+    expect(edge(m, 'symbol:app/models/order.rb#Order', 'READS', 'column:orders.account_id')).toBeDefined();
+    expect(edge(m, 'column:orders.account_id', 'REFERENCES', 'table:accounts')).toBeDefined();
+    expect(edge(m, 'column:orders.buyer_id', 'REFERENCES', 'table:accounts')).toBeDefined();
+    expect(edge(m, 'symbol:app/models/order.rb#LineItem', 'READS', 'table:order_lines')).toBeDefined();
+    // Setter and endless defs must not close the class early.
+    expect(sym(m, 'Order')).toMatchObject({ kind: 'class', lineStart: 2, lineEnd: 15 });
+    expect(m.symbols.map((x) => x.name)).toEqual(expect.arrayContaining(['Order#total=', 'Order#paid?', 'Order.recent']));
+    expectHeuristic(m);
+  });
+  it('pluralises and singularises like Rails for common cases', () => {
+    expect(['Account', 'OrderItem', 'Category', 'Box', 'Status', 'HTTPLog'].map(ruby.tableize)).toEqual(['accounts', 'order_items', 'categories', 'boxes', 'statuses', 'http_logs']);
+    expect(['accounts', 'categories', 'boxes', 'address'].map(ruby.singularize)).toEqual(['account', 'category', 'box', 'address']);
+  });
+  it('ignores comments and =begin blocks', () => {
+    const c = ruby.extract('db/schema.rb', [
+      '=begin', 'create_table "ghost" do |t|', '=end', '# create_table "ghost2"',
+      'create_table "real" do |t|', '  t.string "name" # t.string "fake"', 'end', '',
+    ].join('\n'));
+    expect(c.symbols.map((x) => x.name).sort()).toEqual(['real', 'real.id', 'real.name']);
+  });
+});
+
+describe('TypeORM entities in the TS extractor', () => {
+  const r = ts.extract('src/entities/customer.ts', `
+import { Entity, Column, PrimaryGeneratedColumn, ManyToOne, OneToMany, JoinColumn, OneToOne } from 'typeorm';
+
+@Entity({ name: 'crm_customers' })
+export class Customer {
+  @PrimaryGeneratedColumn() id!: number;
+
+  @Column({
+    type: 'varchar',
+    name: 'email_address',
+  })
+  email!: string;
+
+  @Column('int')
+  accountId!: number;
+
+  @ManyToOne(() => Account, (a) => a.customers)
+  @JoinColumn({ name: 'account_id' })
+  account!: Account;
+
+  @ManyToOne(() => SalesRep)
+  rep?: SalesRep;
+
+  @OneToMany(() => Order, (o) => o.customer)
+  orders!: Order[];
+
+  @OneToOne(() => Profile)
+  profile!: Profile;
+
+  displayName(): string { return this.email; }
+}
+
+@Entity()
+export class OrderItem {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+}
+`);
+  it('maps entities to tables (explicit name or snake_case class) and columns (name option or property)', () => {
+    expect(edge(r, 'symbol:src/entities/customer.ts#Customer', 'READS', 'table:crm_customers')?.confidence).toBeLessThanOrEqual(0.6);
+    for (const c of ['id', 'email_address', 'accountid', 'account_id', 'repid']) {
+      expect(edge(r, 'symbol:src/entities/customer.ts#Customer', 'READS', `column:crm_customers.${c}`), c).toBeDefined();
+    }
+    expect(edge(r, 'symbol:src/entities/customer.ts#OrderItem', 'READS', 'table:order_item')).toBeDefined();
+    expect(edge(r, 'symbol:src/entities/customer.ts#OrderItem', 'READS', 'column:order_item.id')).toBeDefined();
+  });
+  it('emits foreign keys only for owning relations', () => {
+    expect(edge(r, 'column:crm_customers.account_id', 'REFERENCES', 'table:account')).toBeDefined();
+    expect(edge(r, 'column:crm_customers.repid', 'REFERENCES', 'table:sales_rep')).toBeDefined();
+    expect(r.edges.some((e) => e.dst.includes('crm_customers.orders') || e.dst.includes('crm_customers.profile'))).toBe(false);
+    expect(r.edges.some((e) => e.dst === 'column:crm_customers.type' || e.dst === 'column:crm_customers.name')).toBe(false);
+    expectHeuristic(r);
+  });
+  it('leaves files without @Entity untouched', () => {
+    const plain = ts.extract('src/x.ts', 'export class Customer {\n  email!: string;\n}\n');
+    expect(plain.edges.some((e) => e.rel === 'READS')).toBe(false);
+  });
+});
+
+describe('ORM extractor review regressions', () => {
+  it('singularises and pluralises like ActiveSupport (incl. -ses words, irregulars, uncountables)', () => {
+    expect(['courses', 'responses', 'horses', 'cases', 'purchases', 'licenses', 'statuses', 'addresses', 'people', 'children', 'categories', 'boxes', 'analyses', 'news', 'databases', 'quizzes'].map(ruby.singularize))
+      .toEqual(['course', 'response', 'horse', 'case', 'purchase', 'license', 'status', 'address', 'person', 'child', 'category', 'box', 'analysis', 'news', 'database', 'quiz']);
+    expect(['Person', 'Child', 'Analysis', 'Information', 'News', 'Quiz', 'Status', 'Mouse', 'LineItem'].map(ruby.tableize))
+      .toEqual(['people', 'children', 'analyses', 'information', 'news', 'quizzes', 'statuses', 'mice', 'line_items']);
+    const fk = ruby.extract('db/schema.rb', 'ActiveRecord::Schema.define do\n  add_foreign_key "enrollments", "courses"\nend\n');
+    expect(edge(fk, 'column:enrollments.course_id', 'REFERENCES', 'column:courses.id')).toBeDefined();
+  });
+
+  it('does not let one-line classes/modules or class << self corrupt later names', () => {
+    const r = ruby.extract('app/errors.rb', [
+      'module Errors', '  class NotFound < StandardError; end', '  class Invalid < StandardError; end', 'end', '',
+      'class Later', '  class << self', '    def build', '      new', '    end', '  end', '', '  def run', '  end', 'end', '',
+    ].join('\n'));
+    expect(r.symbols.map((x) => x.name)).toEqual(['Errors', 'Errors::NotFound', 'Errors::Invalid', 'Later', 'Later.build', 'Later#run']);
+    expect(sym(r, 'Errors')).toMatchObject({ lineStart: 1, lineEnd: 4 });
+  });
+
+  it('skips abstract base classes and polymorphic targets; handles foreign_key option hashes and composite keys', () => {
+    const m = ruby.extract('app/models/application_record.rb', [
+      'class ApplicationRecord < ActiveRecord::Base', '  primary_abstract_class', 'end',
+      'class Base < ApplicationRecord', '  self.abstract_class = true', 'end',
+      'class Comment < ApplicationRecord', '  belongs_to :commentable, polymorphic: true', 'end', '',
+    ].join('\n'));
+    expect(m.edges.some((e) => e.dst === 'table:application_records' || e.dst === 'table:bases')).toBe(false);
+    expect(edge(m, 'symbol:app/models/application_record.rb#Comment', 'READS', 'column:comments.commentable_id')).toBeDefined();
+    expect(m.edges.some((e) => e.rel === 'REFERENCES')).toBe(false);
+    const s = ruby.extract('db/schema.rb', [
+      'ActiveRecord::Schema.define do', '  create_table "orders" do |t|', '    t.references "account", foreign_key: { on_delete: :cascade }', '  end',
+      '  create_table "memberships", primary_key: [:user_id, :group_id] do |t|', '    t.bigint "user_id"', '  end', 'end', '',
+    ].join('\n'));
+    expect(edge(s, 'column:orders.account_id', 'REFERENCES', 'column:accounts.id')).toBeDefined();
+    expect(sym(s, 'memberships.id')).toBeUndefined();
+    expect(sym(s, 'memberships.user_id')).toBeDefined();
+  });
+
+  it('records remove/rename/change_column in migrations, recognises Rails 8 multi-db paths, ignores heredoc bodies', () => {
+    const mig = ruby.extract('db/queue_migrate/20261101_cleanup.rb', [
+      'class Cleanup < ActiveRecord::Migration[8.0]', '  def change', '    remove_column :users, :legacy_flag, :boolean',
+      '    rename_column :users, :nick, :handle', '    execute <<~SQL', '      def phantom', '    SQL', '  end', 'end', '',
+    ].join('\n'));
+    const f = 'file:db/queue_migrate/20261101_cleanup.rb';
+    expect(edge(mig, f, 'MIGRATES_TO', 'column:users.legacy_flag')).toBeDefined();
+    expect(edge(mig, f, 'MIGRATES_TO', 'column:users.nick')).toBeDefined();
+    expect(sym(mig, 'users.handle')).toMatchObject({ kind: 'column' });
+    expect(mig.symbols.some((x) => x.name.includes('phantom'))).toBe(false);
+    const q = ruby.extract('db/queue_schema.rb', 'ActiveRecord::Schema.define do\n  create_table "jobs" do |t|\n    t.string "queue_name"\n  end\nend\n');
+    expect(sym(q, 'jobs.queue_name')).toMatchObject({ kind: 'column' });
+  });
+
+  it('TypeORM: legacy `type =>` and string targets, balanced column args, join column from referencedColumnName, same-file entity tables', () => {
+    const r = ts.extract('src/post.entity.ts', [
+      "@Entity('blog_posts')", 'export class Post {',
+      "  @Column({ type: 'timestamp', default: () => 'now()', name: 'updated_on' })", '  updatedAt!: Date;',
+      '  @ManyToOne(type => User)', '  author!: User;',
+      "  @ManyToOne('Team')", '  team!: Team;',
+      "  @ManyToOne(() => Org) @JoinColumn({ referencedColumnName: 'code' })", '  org!: Org;',
+      '  @Column(() => Address)', '  address!: Address;',
+      "  @ApiProperty({ example: '((' })", "  @Column()", '  title!: string;',
+      '}', '', "@Entity('organisations')", 'export class Org {', '  @PrimaryColumn() code!: string;', '}', '',
+    ].join('\n'));
+    const P = 'symbol:src/post.entity.ts#Post';
+    expect(edge(r, P, 'READS', 'column:blog_posts.updated_on')).toBeDefined();
+    expect(edge(r, 'column:blog_posts.authorid', 'REFERENCES', 'table:user')).toBeDefined();
+    expect(edge(r, 'column:blog_posts.teamid', 'REFERENCES', 'table:team')).toBeDefined();
+    expect(edge(r, 'column:blog_posts.orgcode', 'REFERENCES', 'column:organisations.code')).toBeDefined();
+    expect(edge(r, P, 'READS', 'column:blog_posts.title')).toBeDefined();
+    expect(r.edges.some((e) => e.dst === 'table:type' || e.dst === 'column:blog_posts.updated' || e.dst === 'column:blog_posts.address')).toBe(false);
+  });
+
+  it('Prisma: references resolve through the target\'s @map; cross-file model types are relations, not columns', () => {
+    const r = prisma.extract('prisma/schema/post.prisma', [
+      'model Post {', '  id       Int    @id', '  authorId Int    @map("author_id")', '  author   User   @relation(fields: [authorId], references: [id])',
+      '  editor   Editor?', '  geom     Unsupported("geometry")?', '  status   Status', '}',
+      'model User {', '  id Int @id @map("user_id")', '}',
+      'enum Status {', '  DRAFT', '}', '',
+    ].join('\n'));
+    expect(edge(r, 'column:post.author_id', 'REFERENCES', 'column:user.user_id')).toBeDefined();
+    expect(sym(r, 'post.editor')).toBeUndefined();
+    expect(sym(r, 'post.geom')).toMatchObject({ kind: 'column' });
+    expect(sym(r, 'post.status')).toMatchObject({ kind: 'column' });
+  });
+});
+
+describe('ORM extractor re-review regressions', () => {
+  it('Ruby: left shifts and stray << never blank the file; lowercase heredocs; trailing-; one-liners; irregular suffixes', () => {
+    const r = ruby.extract('app/flags.rb', [
+      'class Flags', '  READ = 1<<READ_BIT', '  NOTE = "<<EOS"', '  def a', '    x = <<~sql', '      def phantom', '    sql', '  end', 'end',
+      'module E', '  class A < StandardError; end;', '  class B < StandardError; end', 'end', 'def tail', 'end', '',
+    ].join('\n'));
+    expect(r.symbols.map((x) => x.name)).toEqual(['Flags', 'Flags#a', 'E', 'E::A', 'E::B', 'tail']);
+    expect(['Woman', 'Salesperson', 'Chairman'].map(ruby.tableize)).toEqual(['women', 'salespeople', 'chairmen']);
+    expect(ruby.singularize('salespeople')).toBe('salesperson');
+  });
+  it('TypeORM: namespaced targets, camelCase join columns, legacy embedded columns', () => {
+    const r = ts.extract('src/a.entity.ts', [
+      '@Entity()', 'export class Post {',
+      "  @ManyToOne(() => Models.Team) team!: Models.Team;",
+      "  @ManyToOne(() => User) @JoinColumn({ referencedColumnName: 'user_uuid' }) author!: User;",
+      '  @Column(type => Address) address!: Address;', '}', '',
+    ].join('\n'));
+    expect(edge(r, 'column:post.teamid', 'REFERENCES', 'table:team')).toBeDefined();
+    expect(edge(r, 'column:post.authoruseruuid', 'REFERENCES', 'column:user.user_uuid')).toBeDefined();
+    expect(r.edges.some((e) => e.dst === 'table:models' || e.dst === 'column:post.address')).toBe(false);
+  });
+  it('Prisma: relations to models from other files are kept at ORM confidence', () => {
+    const r = prisma.extract('prisma/schema/post.prisma', 'model Post {\n  id Int @id\n  authorId Int\n  author User @relation(fields: [authorId], references: [id])\n}\n');
+    expect(edge(r, 'column:post.authorid', 'REFERENCES', 'column:user.id')?.confidence).toBeLessThanOrEqual(0.6);
   });
 });
