@@ -190,11 +190,12 @@ describe('impact across Prisma, TypeORM, Rails, JPA and Laravel stacks', () => {
         'package app.model;', 'import jakarta.persistence.*;', '@Entity', '@Table(name = "payments")', 'public class Payment {',
         '  @Id private Long id;', '  @ManyToOne @JoinColumn(name = "account_id") private Account account;', '}', '',
       ].join('\n'),
-      'database/migrations/2026_01_01_create_subscriptions.php': [
+      // Laravel lives under billing/: its app/Models would collide with Rails' app/models on case-insensitive filesystems (macOS).
+      'billing/database/migrations/2026_01_01_create_subscriptions.php': [
         '<?php', "Schema::create('subscriptions', function (Blueprint $table) {", '    $table->id();',
         "    $table->foreignId('account_id')->constrained();", '});', '',
       ].join('\n'),
-      'app/Models/Subscription.php': ['<?php', 'namespace App\\Models;', 'class Subscription extends Model', '{',
+      'billing/app/Models/Subscription.php': ['<?php', 'namespace App\\Models;', 'class Subscription extends Model', '{',
         '    public function account() { return $this->belongsTo(Account::class); }', '}', ''].join('\n'),
     });
     cleanup = p.cleanup;
@@ -211,8 +212,8 @@ describe('impact across Prisma, TypeORM, Rails, JPA and Laravel stacks', () => {
     const report = kg.impact('account_id');
     expect(report.seeds).toEqual(expect.arrayContaining(['column:customers.account_id', 'column:invoice.account_id', 'column:orders.account_id', 'column:payments.account_id', 'column:subscriptions.account_id']));
     const paths = (layer: string) => report.layers.find((l) => l.layer === layer)?.entries.map((e) => e.path) ?? [];
-    expect(paths('database')).toEqual(expect.arrayContaining(['prisma/schema.prisma', 'db/schema.rb', 'database/migrations/2026_01_01_create_subscriptions.php']));
-    expect(paths('model')).toEqual(expect.arrayContaining(['app/models/order.rb', 'src/entities/invoice.entity.ts', 'src/main/java/app/model/Payment.java', 'app/Models/Subscription.php']));
+    expect(paths('database')).toEqual(expect.arrayContaining(['prisma/schema.prisma', 'db/schema.rb', 'billing/database/migrations/2026_01_01_create_subscriptions.php']));
+    expect(paths('model')).toEqual(expect.arrayContaining(['app/models/order.rb', 'src/entities/invoice.entity.ts', 'src/main/java/app/model/Payment.java', 'billing/app/Models/Subscription.php']));
     const layers = report.layers.map((l) => l.layer);
     expect(layers.indexOf('database')).toBeLessThan(layers.indexOf('model'));
   });
