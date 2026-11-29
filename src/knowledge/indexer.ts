@@ -12,6 +12,7 @@ import { clip, lineAt, lineIndex } from './extractors/common.ts';
 import { EXTRACTORS, NO_PARSER, PDF_PARSER, TEXT_PARSER, type ExtractContext } from './extractors/index.ts';
 import { CODE_LANGUAGES, detectLanguage, type Language } from './languages.ts';
 import { RAILS_MIGRATION_RE, RAILS_SCHEMA_RE } from './extractors/ruby.ts';
+import { LARAVEL_MIGRATION_RE } from './extractors/php.ts';
 import { listProjectFiles, type WalkedFile } from './walker.ts';
 
 /**
@@ -48,7 +49,7 @@ export const LINK_CONFIDENCE = 0.35;
  */
 export function definesSchema(rel: string): boolean {
   const lang = detectLanguage(rel);
-  return lang === 'sql' || lang === 'prisma' || RAILS_SCHEMA_RE.test(rel) || RAILS_MIGRATION_RE.test(rel);
+  return lang === 'sql' || lang === 'prisma' || RAILS_SCHEMA_RE.test(rel) || RAILS_MIGRATION_RE.test(rel) || LARAVEL_MIGRATION_RE.test(rel);
 }
 
 /**

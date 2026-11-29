@@ -57,7 +57,7 @@ These have automated tests, and where noted, live or dogfood evidence.
 
 ### PARTIALLY IMPLEMENTED
 - **Duplicate-read tracking.** An opt-in Read hook records reads, and `kilamu usage` reports repeats (MEASURED). The behaviour is tested end-to-end through the shell gate. Not observed live. Nothing tells the model a file is unchanged yet (ADR-017).
-- **Knowledge graph depth.** No call graph and no Tree-sitter. ORM and schema mapping covers Django, SQLAlchemy, Prisma, TypeORM, ActiveRecord and JPA/Hibernate; PHP ORMs are not covered. YAML, TOML and JSON cover top-level keys and dependencies only.
+- **Knowledge graph depth.** No call graph and no Tree-sitter. ORM and schema mapping covers Django, SQLAlchemy, Prisma, TypeORM, ActiveRecord, JPA/Hibernate, Eloquent (with Laravel migrations) and Doctrine (PHP 8 attributes). YAML, TOML and JSON cover top-level keys and dependencies only.
 - **Tool intelligence.** Discovery covers project `.mcp.json` only, by name and transport. Recommendations come from keyword heuristics. A result cache API exists but is unused by commands.
 
 ### PLANNED

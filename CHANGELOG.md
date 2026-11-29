@@ -4,6 +4,10 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Knowledge graph: PHP.**
+  - A new PHP extractor: symbols, imports, Laravel routes.
+  - Laravel migrations are read as schema and indexed before code.
+  - Eloquent models and Doctrine attribute entities are mapped, so `kilamu impact` reaches PHP code.
 - **Knowledge graph: JPA/Hibernate.** The JVM extractor (parser version 2) maps `@Entity` classes in Java and Kotlin. Explicit names are used where given, otherwise Spring Boot's snake_case. Kotlin primary-constructor properties are covered, owning relations produce foreign keys, and `kilamu impact` follows columns into JPA entities.
 - **Duplicate-read measurement (ADR-017).** An opt-in PostToolUse hook on `Read` (`context.trackReads`) records reads per session. `kilamu usage` reports repeats and unchanged repeats (MEASURED), and schema v3 adds `file_reads.unchanged_repeats`. The hook never changes tool output.
 - **SessionStart engagement hint (ADR-016).** In an initialised project with no active execution, Kilamu tells the model when to use `orchestrate`, `investigate` and `understand-codebase`, and when not to. It is about 120 tokens, on by default, and switched off with `kilamu config set hints.sessionStart false`. Its effect is not yet benchmarked.

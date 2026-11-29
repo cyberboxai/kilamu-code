@@ -6,6 +6,7 @@ import * as csharp from './csharp.ts';
 import * as go from './go.ts';
 import * as jvm from './jvm.ts';
 import * as markdown from './markdown.ts';
+import * as php from './php.ts';
 import * as prisma from './prisma.ts';
 import * as python from './python.ts';
 import * as ruby from './ruby.ts';
@@ -39,6 +40,7 @@ export const EXTRACTORS: Partial<Record<Language, Extractor>> = {
   sql: asExtractor(sql),
   prisma: asExtractor(prisma),
   ruby: asExtractor(ruby),
+  php: asExtractor(php),
   markdown: MD, rst: MD,
   json: CFG, yaml: CFG, toml: CFG, dockerfile: CFG, terraform: CFG,
 };

@@ -23,6 +23,13 @@
     - Not read: `orm.xml`; `@MappedSuperclass` fields; `@Access(PROPERTY)` getter mappings; a second and further `@JoinColumns` entries.
     - Same-file only: inheritance (SINGLE_TABLE maps a subclass to its root entity's table) and a target's `@Table` or `@Id`.
     - Assumed for targets in other files: a table named after the class and a primary key `id`.
+  - **PHP.**
+    - Doctrine docblock annotations (`@ORM\Entity`) and XML/YAML mappings are not read; only PHP 8 attributes are.
+    - Eloquent columns come only from `$fillable` and `belongsTo`. Laravel migrations are the real schema source.
+    - PSR-4 imports are module references, not resolved files.
+    - Eloquent is recognised only for a base that resolves to `Illuminate\…` (or a bare `Model`/`Authenticatable`/`Pivot` with no import). A model extending another app model (`class Admin extends User`) is not mapped; abstract bases are skipped.
+    - Doctrine: `#[ORM\MappedSuperclass]` columns are not inherited; a one-line entity body yields its first member only.
+    - Route prefixes are read from `Route::prefix()->group()` and `Route::group(['prefix' => …])` closures only, not from route files registered with a prefix in a service provider.
   - **TypeORM embedded entities.** `@Column(() => Address)` produces no columns; TypeORM creates prefixed ones.
   - **Dropped columns persist.** A column dropped by a Rails migration stays in the column set used for linking: migrations are read additively, and only `db/schema.rb` reflects the current schema.
   - **Prisma multi-file schemas.**
