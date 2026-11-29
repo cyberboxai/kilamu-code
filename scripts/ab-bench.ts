@@ -34,7 +34,12 @@
  * Usage:
  *   node --disable-warning=ExperimentalWarning scripts/ab-bench.ts [--runs 3] [--model sonnet]
  *        [--tasks a,b] [--max-turns 40] [--timeout-sec 900] [--seed N] [--isolate] [--dry-run] [--out docs/benchmarks]
- *        [--resume docs/benchmarks/ab-<stamp>.json]
+ *        [--resume docs/benchmarks/ab-<stamp>.json] [--arms A,B,C] [--plugin-ref <git ref>] [--tool-profile wide|narrow]
+ *   --arms: A = plain, B = + Kilamu as installed, C = + Kilamu with the prompt prefixed by
+ *   `/kilamu-code:orchestrate` (Kilamu explicitly invoked). Default A,B.
+ *   --plugin-ref stages the Kilamu plugin from a git ref (e.g. a feature branch) instead of the
+ *   working tree; the resolved commit is recorded. --tool-profile wide (default) also allows
+ *   sed/python3/grep/mkdir/cd/head/tail/wc; narrow reproduces runs up to 2026-11-29.
  *   --resume keeps the earlier run's complete, error-free pairs and re-runs the rest with the same
  *   seed, tasks, runs, model, max turns and isolation (so arm order is identical). A session error
  *   other than running out of turns (usage limit, API error) aborts the run; resume it later.
@@ -45,7 +50,7 @@ import { randomInt } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { checkArmPlugins, classifyResult, completePairs, copyFiles, engaged, hashTree, listGitVisible, parseStream, prng, shuffle, totalTokens, trialEnv } from './ab-lib.ts';
+import { assertSafeRef, checkArmPlugins, classifyResult, completePairs, copyFiles, engaged, hashTree, listGitVisible, parseStream, prng, shuffle, TOOL_PROFILES, totalTokens, trialEnv } from './ab-lib.ts';
 
 const REPO = resolve(import.meta.dirname, '..');
 const FIXTURES = join(REPO, 'tests', 'fixtures', 'ab');
@@ -53,18 +58,31 @@ const FIXTURES = join(REPO, 'tests', 'fixtures', 'ab');
 const PLUGIN_PARTS = ['.claude-plugin', 'agents', 'bin', 'hooks', 'skills', 'src', 'package.json'];
 const SOLUTIONS_MARKER = 'ab-solutions';
 
-/** Copy the plugin's git-visible files into a fresh temp dir. */
-function stagePlugin(): string {
+/**
+ * Stage the plugin's files in a fresh temp dir: from the working tree (git-visible files), or from a
+ * git ref via `git archive` so a branch can be measured without checking it out.
+ */
+function stagePlugin(ref: string | null): { dir: string; commit: string | null } {
   const dir = mkdtempSync(join(tmpdir(), 'kilamu-ab-plugin-'));
-  const all = listGitVisible(REPO, REPO);
-  const files = all.filter((f) => PLUGIN_PARTS.some((part) => f === part || f.startsWith(`${part}/`)));
-  copyFiles(REPO, files, dir);
-  return dir;
+  if (!ref) {
+    const all = listGitVisible(REPO, REPO);
+    const files = all.filter((f) => PLUGIN_PARTS.some((part) => f === part || f.startsWith(`${part}/`)));
+    copyFiles(REPO, files, dir);
+    return { dir, commit: null };
+  }
+  const rev = spawnSync('git', ['rev-parse', '--verify', '--end-of-options', `${assertSafeRef(ref)}^{commit}`], { cwd: REPO, encoding: 'utf8' });
+  if (rev.status !== 0) throw new Error(`unknown git ref ${ref}: ${rev.stderr.trim()}`);
+  const commit = rev.stdout.trim();
+  const tar = spawnSync('git', ['archive', '--format=tar', commit, '--', ...PLUGIN_PARTS], { cwd: REPO, maxBuffer: 256 * 1024 * 1024 });
+  if (tar.status !== 0) throw new Error(`git archive ${commit} failed: ${tar.stderr.toString().trim()}`);
+  const x = spawnSync('tar', ['-x', '-C', dir], { input: tar.stdout });
+  if (x.status !== 0) throw new Error(`extracting plugin from ${commit} failed: ${x.stderr.toString().trim()}`);
+  return { dir, commit };
 }
 
 interface Options {
   runs: number; model: string; tasks: string[]; maxTurns: number; timeoutSec: number; seed: number; isolate: boolean; dryRun: boolean; out: string;
-  resume: string | null;
+  resume: string | null; arms: Arm[]; pluginRef: string | null; pluginCommit?: string | null; toolProfile: 'narrow' | 'wide';
 }
 
 function parseOptions(argv: string[]): Options {
@@ -91,10 +109,28 @@ function parseOptions(argv: string[]): Options {
     dryRun: argv.includes('--dry-run'),
     out: resolve(REPO, get('out') ?? 'docs/benchmarks'),
     resume: get('resume') ? resolve(REPO, get('resume')!) : null,
+    arms: parseArms(get('arms') ?? 'A,B'),
+    pluginRef: get('plugin-ref') ? assertSafeRef(get('plugin-ref')!) : null,
+    toolProfile: parseProfile(get('tool-profile') ?? 'wide'),
   };
 }
 
-type Arm = 'A-plain' | 'B-kilamu';
+const ARM_BY_LETTER: Record<string, Arm> = { A: 'A-plain', B: 'B-kilamu', C: 'C-explicit' };
+
+function parseArms(v: string): Arm[] {
+  const letters = v.split(',').map((x) => x.trim().toUpperCase());
+  const arms = letters.map((l) => ARM_BY_LETTER[l] ?? (() => { throw new Error(`--arms: unknown arm ${l} (use A, B, C)`); })());
+  if (!arms.includes('A-plain') || arms.length < 2 || new Set(arms).size !== arms.length) throw new Error('--arms must include A and at least one Kilamu arm, without repeats');
+  return arms;
+}
+
+function parseProfile(v: string): 'narrow' | 'wide' {
+  if (v !== 'narrow' && v !== 'wide') throw new Error('--tool-profile must be narrow or wide');
+  return v;
+}
+
+type Arm = 'A-plain' | 'B-kilamu' | 'C-explicit';
+const usesKilamu = (arm: Arm): boolean => arm !== 'A-plain';
 
 interface Trial {
   task: string; arm: Arm; run: number; verified: boolean; testsTampered: boolean; isError: boolean;
@@ -124,16 +160,18 @@ function setupTrial(task: string, arm: Arm, plugin: string, env: NodeJS.ProcessE
   git('commit', '-qm', 'fixture snapshot');
   // Baseline taken from the trial copy itself, so files ignored at the source (e.g. .DS_Store) cannot flag tampering.
   const testHash = hashTree(join(dir, 'test'));
-  if (arm === 'B-kilamu') {
+  if (usesKilamu(arm)) {
     const r = sh(join(plugin, 'bin', 'kilamu'), ['init'], dir, { ...env, KILAMU_PROJECT_DIR: dir });
     if (r.status !== 0) throw new Error(`kilamu init failed in ${dir}: ${r.stderr}`);
   }
   return { dir, testHash };
 }
 
-function prompt(task: string): string {
+function prompt(task: string, arm: Arm): string {
   const spec = readFileSync(join(FIXTURES, task, 'TASK.md'), 'utf8').trim();
-  return `${spec}\n\nWhen you are done, \`npm test\` must pass. Do not modify anything under test/.`;
+  const body = `${spec}\n\nWhen you are done, \`npm test\` must pass. Do not modify anything under test/.`;
+  // Arm C invokes Kilamu explicitly; the task text is identical to arms A and B.
+  return arm === 'C-explicit' ? `/kilamu-code:orchestrate ${body}` : body;
 }
 
 function num(v: unknown): number | null {
@@ -143,17 +181,17 @@ function num(v: unknown): number | null {
 type Stream = ReturnType<typeof parseStream>;
 
 function runClaude(dir: string, task: string, arm: Arm, plugin: string, o: Options, env: NodeJS.ProcessEnv): { stream: Stream | null; leak: boolean; note: string } {
-  const tools = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Agent', 'Skill', 'TodoWrite', 'Bash(node:*)', 'Bash(npm:*)', 'Bash(git:*)', 'Bash(ls:*)', 'Bash(cat:*)'];
+  const tools = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Agent', 'Skill', 'TodoWrite', ...TOOL_PROFILES[o.toolProfile].map((c) => `Bash(${c}:*)`)];
   // Tools of runtime-registered Claude Code built-ins whose presence can race at startup; removed from both arms
   // so they cannot add context to one arm only. None of the fixtures needs them.
   const disallowed = ['mcp__easel__chart'];
   const args = ['-p', '--model', o.model, '--output-format', 'stream-json', '--verbose', '--max-turns', String(o.maxTurns)];
   if (o.isolate) args.push('--setting-sources', 'project,local', '--strict-mcp-config');
-  if (arm === 'B-kilamu') {
+  if (usesKilamu(arm)) {
     args.push('--plugin-dir', plugin);
     tools.push('Bash(kilamu:*)');
   }
-  args.push('--allowedTools', ...tools, '--disallowedTools', ...disallowed, '--', prompt(task));
+  args.push('--allowedTools', ...tools, '--disallowedTools', ...disallowed, '--', prompt(task, arm));
   const r = sh('claude', args, dir, env, o.timeoutSec * 1000);
   // Parse whatever was streamed even on timeout/spawn errors, so partial sessions keep their evidence.
   const stdout = typeof r.stdout === 'string' ? r.stdout : '';
@@ -198,6 +236,7 @@ function report(all: Trial[], o: Options, startedAt: string): string {
     `# A/B benchmark: plain Claude Code vs Claude Code + Kilamu Code`,
     '',
     `Run ${startedAt} · model \`${o.model}\` · ${o.runs} run(s) per task per arm · max ${o.maxTurns} turns · seed ${o.seed} · ${o.isolate ? 'isolated user config' : 'user config loaded'} · Node ${process.versions.node}`,
+    `Arms: ${o.arms.join(', ')} · tool profile \`${o.toolProfile}\` · plugin ${o.pluginRef ? `\`${o.pluginRef}\` @ ${(o.pluginCommit ?? '?').slice(0, 12)}` : 'from the working tree'}`,
     '',
     'Metrics are MEASURED by Claude Code (`claude -p --output-format stream-json --verbose`). `cost` is the client-side list-price figure, not a bill.',
     '"verified" = `node --test` passes AND the fixture tests are byte-identical. Medians with [Q1–Q3].',
@@ -206,7 +245,7 @@ function report(all: Trial[], o: Options, startedAt: string): string {
     '|---|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const task of o.tasks) {
-    for (const arm of ['A-plain', 'B-kilamu'] as Arm[]) {
+    for (const arm of o.arms) {
       const ts = trials.filter((t) => t.task === task && t.arm === arm);
       const ok = ts.filter((t) => t.verified).length;
       const pick = (f: (t: Trial) => number | null) => stats(ts.map(f).filter((x): x is number => x !== null));
@@ -233,13 +272,11 @@ function report(all: Trial[], o: Options, startedAt: string): string {
     const missing = ts.filter((t) => t.costUsd === null).length;
     return { n: ts.length, ok, cost, missing, perVerified: ok && !missing ? cost / ok : null };
   };
-  const a = byArm('A-plain');
-  const b = byArm('B-kilamu');
   lines.push(
     '',
     '## Totals',
-    ...[['A-plain', a], ['B-kilamu', b]].map(([name, x]) => {
-      const v = x as ReturnType<typeof byArm>;
+    ...o.arms.map((name) => {
+      const v = byArm(name);
       const missing = v.missing ? ` (${v.missing} trial(s) without a cost figure: totals are lower bounds)` : '';
       return `- ${name}: ${v.ok}/${v.n} verified, total cost ${v.cost.toFixed(4)} USD${missing}, cost per verified task ${v.perVerified === null ? 'n/a' : v.perVerified.toFixed(4)} USD`;
     }),
@@ -247,9 +284,12 @@ function report(all: Trial[], o: Options, startedAt: string): string {
     '## Caveats',
     `- Small sample (${o.runs} run(s) per cell): treat differences as indicative, not significant.`,
     o.isolate
-      ? '- `--isolate`: both arms are asked to load only project and local settings and no MCP servers. The harness enforces that arm B loads exactly arm A\'s plugins plus Kilamu; it does not prove that no user-level plugin loaded in both. The per-trial `plugins` field records what each session actually loaded. User memory (global CLAUDE.md) may still load in both arms.'
+      ? '- `--isolate`: every arm is asked to load only project and local settings and no MCP servers. The harness enforces that each Kilamu arm loads exactly arm A\'s plugins plus Kilamu; it does not prove that no user-level plugin loaded in all of them. The per-trial `plugins` field records what each session actually loaded. User memory (global CLAUDE.md) may still load in every arm.'
       : '- Both arms load the same user-level Claude Code configuration (global CLAUDE.md, other enabled plugins); only `--plugin-dir kilamu` differs.',
     '- "Kilamu engaged" = the main agent called the `kilamu` CLI, a Kilamu skill or a Kilamu agent at least once; "subagent calls" counts all Agent/Task tool calls by the main agent.',
+    ...(o.arms.includes('C-explicit')
+      ? ['- Arm C prefixes the same prompt with `/kilamu-code:orchestrate`. A slash-invoked skill is injected as text, not as a Skill tool call, so arm C\'s engagement shows only through kilamu CLI calls and agents.']
+      : []),
     `- Token totals come from \`modelUsage\` (all models, including subagents) when present, else from \`usage\` (main loop only): ${[...new Set(trials.map((t) => t.tokenSource ?? 'none'))].join(', ')}.`,
     '- Arm B uses the plugin as installed (natural-language prompt, no explicit skill invocation): whether Kilamu engages is part of what is measured.',
   );
@@ -267,25 +307,32 @@ async function main(): Promise<void> {
   if (o.resume) {
     prior = JSON.parse(readFileSync(o.resume, 'utf8')) as Prior;
     // The arm order is a function of (seed, runs, tasks): reuse the earlier run's settings exactly.
+    // Runs before arms/tool profiles/plugin refs existed were A,B with the narrow profile from the working tree.
     Object.assign(o, { seed: prior.options.seed, runs: prior.options.runs, tasks: prior.options.tasks, model: prior.options.model,
-      maxTurns: prior.options.maxTurns, isolate: prior.options.isolate });
+      maxTurns: prior.options.maxTurns, isolate: prior.options.isolate, arms: prior.options.arms ?? ['A-plain', 'B-kilamu'],
+      toolProfile: prior.options.toolProfile ?? 'narrow',
+      // Re-stage the exact commit the run started with, even if the ref has moved since.
+      pluginRef: prior.options.pluginCommit ?? prior.options.pluginRef ?? null });
   }
   const startedAt = prior?.startedAt ?? new Date().toISOString();
-  // Isolated Kilamu user config (trust records) for arm B trial projects.
+  // Isolated Kilamu user config (trust records) for the Kilamu arms' trial projects.
   const cfg = mkdtempSync(join(tmpdir(), 'kilamu-ab-cfg-'));
   const env: NodeJS.ProcessEnv = { ...trialEnv(process.env, REPO), KILAMU_CONFIG_HOME: cfg, NO_COLOR: '1' };
-  const done = prior ? completePairs(prior.trials) : new Set<string>();
+  const done = prior ? completePairs(prior.trials, o.arms) : new Set<string>();
   const trials: Trial[] = prior ? prior.trials.filter((t) => done.has(`${t.task}#${t.run}`)) : [];
   if (prior) console.log(`resuming ${o.resume}: keeping ${done.size} complete pair(s), seed ${o.seed}`);
   const rand = prng(o.seed);
-  const plugin = stagePlugin();
+  const staged = stagePlugin(o.pluginRef);
+  const plugin = staged.dir;
+  o.pluginCommit = staged.commit;
+  const kilamuArms = o.arms.filter(usesKilamu);
   let aborted: string | null = null;
   let builtinDiffPairs = 0;
   try {
     for (let run = 1; run <= o.runs; run++) {
       for (const task of o.tasks) {
         // Shuffled per (run, task) from the recorded seed to spread order, time-of-day and cache effects.
-        const arms = shuffle<Arm>(['A-plain', 'B-kilamu'], rand);
+        const arms = shuffle<Arm>(o.arms, rand);
         if (done.has(`${task}#${run}`)) continue; // kept from the resumed run; the shuffle above is still drawn
         for (const arm of arms) {
           const { dir, testHash } = setupTrial(task, arm, plugin, env);
@@ -326,13 +373,16 @@ async function main(): Promise<void> {
           }
         }
         if (o.isolate && !o.dryRun) {
-          const pair = trials.slice(-2);
-          const pa = pair.find((t) => t.arm === 'A-plain')?.plugins ?? null;
-          const pb = pair.find((t) => t.arm === 'B-kilamu')?.plugins ?? null;
-          const check = checkArmPlugins(pa, pb);
-          if (check.error) throw new Error(`arm equivalence check failed for ${task} run ${run}: ${check.error}`);
-          if (check.builtinDiff.length) {
-            for (const t of pair) t.note = [t.note, `built-in plugin(s) in one arm only: ${check.builtinDiff.join(', ')}`].filter(Boolean).join('; ');
+          const group = trials.slice(-o.arms.length);
+          const pa = group.find((t) => t.arm === 'A-plain')?.plugins ?? null;
+          const diffs = new Set<string>();
+          for (const k of kilamuArms) {
+            const check = checkArmPlugins(pa, group.find((t) => t.arm === k)?.plugins ?? null);
+            if (check.error) throw new Error(`arm equivalence check failed for ${task} run ${run} (${k}): ${check.error}`);
+            for (const d of check.builtinDiff) diffs.add(d);
+          }
+          if (diffs.size) {
+            for (const t of group) t.note = [t.note, `built-in plugin(s) not in every arm: ${[...diffs].sort().join(', ')}`].filter(Boolean).join('; ');
             builtinDiffPairs++;
           }
         }
@@ -347,7 +397,7 @@ async function main(): Promise<void> {
   }
   let md = report(trials, o, startedAt);
   if (aborted) md = `> **ABORTED** after ${trials.length} trial(s): ${aborted}\n\n${md}`;
-  if (o.isolate && !o.dryRun) md += `\n\nBuilt-in plugin differences (tolerated, see trial notes): ${builtinDiffPairs} of ${Math.floor(trials.length / 2)} pair(s).`;
+  if (o.isolate && !o.dryRun) md += `\n\nBuilt-in plugin differences (tolerated, see trial notes): ${builtinDiffPairs} of ${Math.floor(trials.length / o.arms.length)} group(s).`;
   if (o.dryRun) {
     console.log(`\n${md}`);
     if (aborted) process.exitCode = 1;

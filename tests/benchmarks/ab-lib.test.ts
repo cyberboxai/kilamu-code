@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkArmPlugins, classifyResult, completePairs, copyFiles, engaged, hashTree, listGitVisible, parseStream, prng, shuffle, totalTokens, trialEnv } from '../../scripts/ab-lib.ts';
+import { assertSafeRef, checkArmPlugins, classifyResult, completePairs, copyFiles, TOOL_PROFILES, engaged, hashTree, listGitVisible, parseStream, prng, shuffle, totalTokens, trialEnv } from '../../scripts/ab-lib.ts';
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -252,5 +252,37 @@ describe('completePairs', () => {
       t('a', 2, 'B-kilamu'), t('a', 2, 'A-plain'),
     ]);
     expect([...done].sort()).toEqual(['a#1', 'a#2']);
+  });
+});
+
+describe('completePairs with more than two arms', () => {
+  const t = (task: string, run: number, arm: string) => ({ task, run, arm, isError: false });
+  it('keeps a group only when every requested arm is present exactly once', () => {
+    const arms = ['A-plain', 'B-kilamu', 'C-explicit'];
+    const done = completePairs([
+      t('a', 1, 'A-plain'), t('a', 1, 'B-kilamu'), t('a', 1, 'C-explicit'),
+      t('b', 1, 'A-plain'), t('b', 1, 'B-kilamu'),
+    ], arms);
+    expect([...done]).toEqual(['a#1']);
+    // A two-arm resume of the same data treats the three-trial group as not exact.
+    expect([...completePairs([t('a', 1, 'A-plain'), t('a', 1, 'B-kilamu'), t('a', 1, 'C-explicit')])]).toEqual([]);
+  });
+});
+
+describe('TOOL_PROFILES', () => {
+  it('keeps narrow identical to the allow-list of runs up to 2026-11-29 and widens only by adding', () => {
+    expect(TOOL_PROFILES.narrow).toEqual(['node', 'npm', 'git', 'ls', 'cat']);
+    for (const c of TOOL_PROFILES.narrow) expect(TOOL_PROFILES.wide).toContain(c);
+    // The commands agents were denied in the 70-trial run.
+    for (const c of ['sed', 'python3', 'cd']) expect(TOOL_PROFILES.wide).toContain(c);
+  });
+});
+
+describe('assertSafeRef', () => {
+  it('accepts branch names, remote refs and commit-ish suffixes', () => {
+    for (const r of ['main', 'origin/feat/session-engagement-hint', 'v0.1.0', 'cf5f784', 'HEAD~2', 'main^{commit}']) expect(assertSafeRef(r)).toBe(r);
+  });
+  it('refuses option-like, empty or shell-looking refs', () => {
+    for (const r of ['--output=/tmp/x', '-n', '', 'a b', 'x;rm', '$(id)', 'a\nb']) expect(() => assertSafeRef(r)).toThrow(/unsafe or invalid git ref/);
   });
 });
