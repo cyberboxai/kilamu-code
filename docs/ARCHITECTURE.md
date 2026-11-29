@@ -103,6 +103,7 @@ any non-terminal ─► CANCELLED
 | TaskCompleted | Exit 2 keeps a `[kilamu:<id>]` team task open until it is VERIFIED (searched across all ACTIVE executions) | Same |
 | SessionEnd | Records that the session ended, so its orphaned tasks can be reconciled next time | Same |
 | PostToolUse (Bash) | Opt-in: replaces Bash output over the threshold with a compressed summary plus an artifact ref | A shell `grep` gate; Node never starts unless enabled |
+| PostToolUse (Read) | Opt-in (`context.trackReads`): records `(session, path or range, sha256)` for duplicate-read measurement; never changes the output (ADR-017) | Same `grep` gate |
 
 ## Storage
 

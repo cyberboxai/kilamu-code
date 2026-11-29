@@ -93,3 +93,30 @@ Each decision is listed with its context, choice, rationale and consequences. Su
 - **Context.** Dogfooding showed natural-language queries surfacing docs and stopword matches instead of the relevant source files.
 - **Decision.** Drop English stopwords, OR the remaining terms, and apply Porter stemming. Index the file path with a bm25 weight of 3. Boost paths that name a query term and down-weight prose by 0.75.
 - **Consequences.** This is a heuristic. A regression test pins the motivating case.
+
+## ADR-017: Measure duplicate reads before acting on them
+- **Context.** `ReadTracker` existed with no hook feeding it. A hook could tell the model "unchanged since your last read", or even replace the Read result, but the platform facts are uncertain. Checked against the Claude Code docs on 2026-11-29:
+  - Claude Code's own handling of unchanged re-reads is not documented.
+  - PostToolUse `updatedToolOutput` replaces a built-in tool's output only when it matches the tool's output shape, and Read's shape is not documented.
+  - The Read hook payload documents `tool_input.file_path` (absolute) but not `offset` or `limit`.
+
+  A re-read after compaction is also legitimate, because the earlier content is gone.
+- **Decision.** Add an opt-in PostToolUse hook on `Read`, `context.trackReads`, off by default and behind a shell `grep` gate, that only **records** reads:
+  - per session, path (or path plus range) and content hash, in `file_reads`;
+  - repeats of unchanged content counted in `unchanged_repeats` (schema v3);
+  - reported by `kilamu usage`, labelled MEASURED.
+
+  It never changes the tool output.
+- **Rejected.**
+  - **Replacing repeated Read results with a stub.** It depends on an undocumented output shape, and is wrong after compaction.
+  - **A PreToolUse "already read" note.** It adds tokens on every repeat, before we know repeats are frequent.
+- **Consequences.**
+  - This yields measured data on how often agents re-read unchanged files, for example in a later A/B arm.
+  - Acting on it is a separate decision.
+  - **Cost (MEASURED, 2026-11-29, load average about 3.4, Node 22.23, median of 15).**
+    - Off: about 8 ms per Read (the shell gate only).
+    - On: about 0.78 s per Read, through a slim entry point (`src/context/read-hook-main.ts`). The full CLI would cost about 1.5 s.
+    - The time is Node start-up (about 170 ms), TypeScript type stripping (about 200 ms fixed, plus per file) and opening the database.
+  - So tracking is for measurement sessions, not for always-on use.
+  - Reducing the start-up cost of every `kilamu` process is tracked separately: every hook and CLI call costs about 1–1.4 s today.
+

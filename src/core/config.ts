@@ -27,6 +27,8 @@ export interface KilamuConfig {
     /** Compress large Bash outputs through the PostToolUse hook (opt-in). */
     compressToolOutput: boolean;
     compressThresholdChars: number;
+    /** Record Read tool calls per session through the PostToolUse hook (opt-in, record only; ADR-017). */
+    trackReads: boolean;
   };
   models: Record<TaskClass, ModelAlias>;
   verification: {
@@ -56,6 +58,7 @@ export const DEFAULT_CONFIG: KilamuConfig = {
     maxFileBytes: 1_000_000,
     compressToolOutput: false,
     compressThresholdChars: 20_000,
+    trackReads: false,
   },
   models: {
     classification: 'haiku',

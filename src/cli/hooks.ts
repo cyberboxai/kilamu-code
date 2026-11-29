@@ -1,4 +1,5 @@
 import { appendFileSync } from 'node:fs';
+import { recordReadPayload } from '../context/read-hook.ts';
 import { App } from '../app.ts';
 import { Logger } from '../core/log.ts';
 import { projectPaths } from '../core/paths.ts';
@@ -138,11 +139,18 @@ export function postToolUse(app: App, p: Payload): HookOutcome {
   return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: text } }), exitCode: 0 };
 }
 
+/** `kilamu hook track-read`: same recording as the slim hooks/track-read.sh entry (ADR-017). */
+export function trackRead(app: App, p: Payload): HookOutcome {
+  if (app.rt.config.context.trackReads) recordReadPayload(p, app.rt.paths.root, app.reads);
+  return { exitCode: 0 };
+}
+
 const HANDLERS: Record<string, (app: App, p: Payload) => HookOutcome | Promise<HookOutcome>> = {
   'session-start': sessionStart,
   'pre-compact': preCompact,
   'task-completed': taskCompleted,
   'post-tool-use': postToolUse,
+  'track-read': trackRead,
   'session-end': sessionEnd,
 };
 

@@ -7,6 +7,7 @@ import { EventLog } from './observability/events.ts';
 import { VerificationEngine } from './verification/engine.ts';
 import { getMeta, setMeta } from './persistence/db.ts';
 import { openRuntime, type Runtime } from './runtime.ts';
+import { ReadTracker } from './context/dedup.ts';
 
 const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -40,6 +41,7 @@ export class App {
   get knowledge(): KnowledgeGraph { return this.once('kg', () => new KnowledgeGraph(this.rt.db)); }
   get usage(): UsageStore { return this.once('usage', () => new UsageStore(this.rt.db)); }
   get events(): EventLog { return this.once('events', () => new EventLog(this.rt.db)); }
+  get reads(): ReadTracker { return this.once('reads', () => new ReadTracker(this.rt.db)); }
   get verifier(): VerificationEngine { return this.once('verif', () => new VerificationEngine(this.rt, this.artifacts)); }
 
   /**

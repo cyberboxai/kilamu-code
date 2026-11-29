@@ -47,7 +47,21 @@ Large outputs are piped in with `<cmd> 2>&1 | kilamu compress --source "<cmd>"`,
 - Artifacts are pruned by age with `kilamu cleanup`.
 
 ## Duplicate-read tracking (`src/context/dedup.ts`)
-`ReadTracker` records `(session, path, sha256)` reads. It can report whether a file was already read with the same content. In 0.1.0 it is a library API used by future hooks. No hook calls it yet; see KNOWN_ISSUES.
+`ReadTracker` records `(session, path, sha256)` reads. It can report whether a file was already read with the same content.
+
+**Feeding it.** The opt-in PostToolUse hook on `Read` feeds it (`kilamu config set context.trackReads true`). The hook:
+- keys a full read by its path, and a ranged read (`offset`/`limit`) by path plus range;
+- hashes files up to 5 MB;
+- ignores files outside the project;
+- never changes the tool output;
+- runs through a slim entry point (`src/context/read-hook-main.ts`), about 0.8 s per Read while enabled and about 8 ms while disabled (MEASURED).
+
+**Reporting.** `kilamu usage` reports total reads, repeats and repeats of unchanged content (MEASURED).
+
+**Why record only.** Whether to then tell the model that a file is unchanged is deliberately left for later (ADR-017):
+- A re-read after compaction is legitimate.
+- Claude Code's own handling of re-reads is not documented.
+- Replacing a Read result depends on an undocumented output shape.
 
 ## Measured locally
 Measured with `npm run bench` on this repository. The numbers are ESTIMATED token counts, so the comparison is relative. See `docs/COST_ENGINE.md` for the results.

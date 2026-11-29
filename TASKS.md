@@ -23,7 +23,7 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Selective retrieval and budgeted context packs
 - ✅ Artifacts, output compression, line-range retrieval
 - ✅ Persistent memory with validation, staleness and promotion
-- 🟡 Duplicate-read tracking: API only, no hook feeds it
+- 🟡 Duplicate-read tracking: opt-in Read hook records reads and `kilamu usage` reports repeats (ADR-017). Not observed live; acting on duplicates waits for data
 - 🟡 PostToolUse automatic compression: opt-in, not exercised live
 
 ## Phase 3: Cost intelligence 🟡
@@ -53,6 +53,7 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Update-safe statusline shim (R-07)
 
 ## Next up (priority order)
+0. Cut `kilamu` process start-up (about 1–1.4 s per hook and CLI call, MEASURED): lazy-load command and module imports, and add slim hook entries like `src/context/read-hook-main.ts`.
 1. Extend the A/B fixtures (schema, security, log triage, one multi-file task that triggers SUBAGENT) and re-run at N ≥ 5. Tune mode thresholds from the data.
 2. Live TEAM-mode execution test with Agent Teams in an interactive session.
 3. Live validation of PostToolUse compression and SessionEnd.

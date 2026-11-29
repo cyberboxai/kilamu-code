@@ -245,10 +245,23 @@ export function cmdUsage(app: App, argv: string[]): CommandResult {
   parse(argv, {});
   const sid = app.sessionId ?? app.lastSeenSessionId;
   const latest = sid ? app.usage.latest(sid) : null;
-  if (!latest) return { data: { label: 'UNAVAILABLE' }, text: 'Usage UNAVAILABLE: no statusline samples recorded. Install the HUD (kilamu statusline install) to measure session usage.' };
+  const tracking = app.rt.config.context.trackReads;
+  const reads = sid ? app.reads.stats(sid) : null;
+  const readLine = !tracking
+    ? 'Reads UNAVAILABLE: read tracking is off (kilamu config set context.trackReads true).'
+    : reads && reads.totalReads > 0
+      ? `reads (MEASURED via Read hook): ${reads.totalReads} total over ${reads.files} file/range key(s); ${reads.duplicateReads} repeat(s), ${reads.unchangedRepeats} of unchanged content`
+      : 'Reads: none recorded for this session yet.';
+  const readData = tracking && reads ? { label: 'MEASURED', ...reads } : { label: 'UNAVAILABLE' };
+  if (!latest) {
+    return {
+      data: { label: 'UNAVAILABLE', reads: readData },
+      text: `Usage UNAVAILABLE: no statusline samples recorded. Install the HUD (kilamu statusline install) to measure session usage.\n${readLine}`,
+    };
+  }
   return {
-    data: latest,
-    text: `session ${sid} (MEASURED via statusline) — input ${formatTokens(latest.inputTokens)}, output ${formatTokens(latest.outputTokens)}, cache read ${formatTokens(latest.cacheReadTokens)}, context ${latest.contextUsedPct ?? 'n/a'}%, cost ${latest.costUsd !== null ? `$${latest.costUsd.toFixed(4)} (list price, client-side)` : 'n/a'}`,
+    data: { ...latest, reads: readData },
+    text: `session ${sid} (MEASURED via statusline) — input ${formatTokens(latest.inputTokens)}, output ${formatTokens(latest.outputTokens)}, cache read ${formatTokens(latest.cacheReadTokens)}, context ${latest.contextUsedPct ?? 'n/a'}%, cost ${latest.costUsd !== null ? `$${latest.costUsd.toFixed(4)} (list price, client-side)` : 'n/a'}\n${readLine}`,
   };
 }
 

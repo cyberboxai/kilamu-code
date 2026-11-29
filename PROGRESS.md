@@ -55,7 +55,7 @@ These have automated tests, and where noted, live or dogfood evidence.
 - **Windows/WSL.** Untested. Linux and macOS run in CI.
 
 ### PARTIALLY IMPLEMENTED
-- **Duplicate-read tracking.** The API exists and is tested; no hook feeds it.
+- **Duplicate-read tracking.** An opt-in Read hook records reads, and `kilamu usage` reports repeats (MEASURED). The behaviour is tested end-to-end through the shell gate. Not observed live. Nothing tells the model a file is unchanged yet (ADR-017).
 - **Knowledge graph depth.** No call graph, no Tree-sitter, and ORM mapping only for Django and SQLAlchemy. YAML, TOML and JSON cover top-level keys and dependencies only.
 - **Tool intelligence.** Discovery covers project `.mcp.json` only, by name and transport. Recommendations come from keyword heuristics. A result cache API exists but is unused by commands.
 
