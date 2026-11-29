@@ -9,6 +9,13 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
 
 ### Fixed
+- **Start-up time (ADR-018).** Every `kilamu` process used to load nearly the whole CLI, taking about 1.3 s. Now:
+  - hooks use a lighter `CoreApp`, and commands load on demand;
+  - in a project without Kilamu, hooks finish without loading the hook modules;
+  - the launcher starts one Node process instead of two.
+
+  Times, MEASURED, side by side: SessionStart in a project without Kilamu 1.27 s → 0.55 s; hooks with Kilamu about 1.29 s → 0.86 s; statusline 1.34 s → 0.93 s; `version` 1.35 s → 0.55 s.
+- **CLI lookup.** Commands are looked up with `Object.hasOwn`, so names like `constructor` are reported as unknown.
 - `scripts/ab-bench.ts` records the output directory relative to the repository, so result files do not leak absolute local paths.
 
 ## [0.1.0] — 2026-11-25

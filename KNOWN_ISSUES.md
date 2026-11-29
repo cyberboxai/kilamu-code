@@ -14,6 +14,7 @@
 - Live headless validation covered plugin load, SessionStart orientation injection, and `kilamu` on the Bash PATH. Full skill-driven orchestration by a model (the orchestrate skill end-to-end) was exercised through the CLI, not through an autonomous model run.
 
 ## Functional limitations
+- **Process start-up** is still about 0.55 s for a hook in a project without Kilamu, and about 0.86 s with it (MEASURED, ADR-018). That is Node start-up (about 170 ms) plus type-stripping initialisation (about 200 ms) plus the modules a hook needs. Only a build step could remove the type-stripping cost, which ADR-001 rules out.
 - **Heuristic parsing.** Extractors are regex and line scanners (no Tree-sitter), and every edge has confidence < 1. Call edges are not extracted. Kotlin bases are always EXTENDS, and C# interfaces are recognised only by the `I` prefix convention. The JS lexer ignores regex literals. YAML, TOML and JSON extraction covers top-level keys and dependency lists only.
 - **Impact tracing** depends on those heuristics. SQL embedded in strings (for example in TypeScript template literals) is found only through full-text evidence at confidence 0.2.
 - **Directory ownership** requires a trailing `/` (`src/auth/`). `src/auth` without the slash does not overlap `src/auth/x.ts`.

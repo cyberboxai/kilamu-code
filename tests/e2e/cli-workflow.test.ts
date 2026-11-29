@@ -67,6 +67,23 @@ describe('kilamu CLI end-to-end', { timeout: 240_000 }, () => {
     expect(r.code).toBe(0);
     expect(r.out).toBe('');
     expect(existsSync(join(root, '.kilamu'))).toBe(false);
+    // The fast path (no hook modules loaded) keeps the full runner's contract.
+    for (const event of ['pre-compact', 'task-completed', 'post-tool-use', 'session-end']) {
+      const e = k(['hook', event], JSON.stringify({ session_id: 's0', cwd: root }));
+      expect(e.code, event).toBe(0);
+      expect(e.out, event).toBe('');
+    }
+    expect(k(['hook', 'session-start'], 'not json').code).toBe(0);
+    expect(k(['hook', 'no-such-event'], '{}').code).toBe(1);
+    expect(existsSync(join(root, '.kilamu'))).toBe(false);
+  });
+
+  it('the launcher hides only ExperimentalWarning and rejects inherited-property commands', () => {
+    const v = k(['version']);
+    expect(v.code).toBe(0);
+    expect(v.err).toBe('');
+    expect(k(['constructor']).code).toBe(2);
+    expect(k(['__proto__']).code).toBe(2);
   });
 
   it('initializes, indexes and never indexes secrets', () => {
