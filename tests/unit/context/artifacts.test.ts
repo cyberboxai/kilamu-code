@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { POSIX_MODES } from '../../helpers/launcher.ts';
 import { ArtifactStore } from '../../../src/context/artifacts.ts';
 import { openRuntime, type Runtime } from '../../../src/runtime.ts';
 
@@ -32,7 +33,7 @@ describe('ArtifactStore', () => {
     const file = join(rt.paths.artifactsDir, ref.id.slice(2, 4), `${ref.id}.txt`);
     expect(file.startsWith(root)).toBe(true);
     expect(existsSync(file)).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (POSIX_MODES) expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it('dedups identical content', () => {
