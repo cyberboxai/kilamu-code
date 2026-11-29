@@ -76,7 +76,7 @@ Aliases: `default`, `best`, `fable`, `sonnet`, `opus`, `haiku`, `sonnet[1m]`, `o
 | Agent Teams | Experimental, opt-in | TEAM mode | SUBAGENT mode (automatic, recorded as a constraint) |
 | TaskCompleted hook | Documented (teams) | Verification gate | Lead runs `kilamu verify` |
 | PreCompact stdout → instructions | Documented | Preserve execution state | SessionStart(compact) orientation |
-| PostToolUse `updatedToolOutput` for Bash | Documented field; behaviour not exercised live | Opt-in compression | Agents pipe through `kilamu compress` |
+| PostToolUse `updatedToolOutput` for Bash | Verified live 2026-11-29. The value must be Bash's output object (`stdout`, `stderr`, `interrupted`, `isImage`); a plain string is silently ignored. The hook receives output capped at `BASH_MAX_OUTPUT_LENGTH` (default 30,000); above it Claude Code saves the full output to a file | Opt-in compression below the cap | Agents pipe through `kilamu compress` |
 | Statusline from plugin | Not supported | Explicit `kilamu statusline install` | Manual snippet |
 | Per-agent usage | Not exposed | Reported as UNAVAILABLE | — |
 | Node type stripping | Node ≥ 22.18 | Runs `.ts` without a build | `bin/kilamu` refuses to run on older Node, with a clear message |

@@ -14,6 +14,7 @@ Last updated: 2026-11-26 · Lead: Claude (founding engineering team) · Founder:
 | Local benchmarks (`npm run bench`) | see `docs/COST_ENGINE.md` |
 | A/B benchmark vs plain Claude Code (`scripts/ab-bench.ts`, sonnet, 3 tasks × 3 runs) | 18/18 trials verified (9/9 per arm). Kilamu costs +2.5% to +3.7% more on small tasks (always-on overhead). No subagents were spawned in either arm. No savings claimed. See `docs/COST_ENGINE.md` |
 | A/B benchmark v2 (`--runs 5 --isolate`, 7 tasks, 70 trials, sonnet) | 35/35 verified in both arms. Kilamu costs **+6.9%** in total (+2.0% to +19.7% median per task) and was the more expensive arm in 31/35 pairs. Kilamu engaged in **0/35** sessions. See `docs/COST_ENGINE.md` |
+| Live headless checks (2026-11-29, about 0.19 USD) | Orchestrate end-to-end: 4/4 tasks VERIFIED, execution COMPLETED, SUBAGENT chosen but no subagent spawned. PostToolUse compression: applied after the output-shape fix. SessionEnd: recorded in 3 of 4 sessions |
 | Dogfood execution on this repo | `ex_0mwwme603e99d9f7829`: SINGLE mode, task B1 VERIFIED on 4/4 criteria (`npm run typecheck`, 2× file_contains, the benchmark run); evidence artifacts recorded |
 
 ## Feature classification
@@ -45,13 +46,13 @@ These have automated tests, and where noted, live or dogfood evidence.
   - Shell-safe briefs; sanitised fences.
 - **HUD.** Statusline rendering from real payloads (e2e). Install and uninstall with backup, refusal, and preservation of the original on reinstall. An update-safe shim follows plugin updates (tested with a simulated new version path).
 - **Diagnostics.** `kilamu doctor` covers capabilities, storage, schema, integrity and statusline, and exits non-zero on failure.
+- **The orchestrate skill driven by a model end-to-end (live, 2026-11-29).** A headless `claude -p` session (sonnet, 0.18 USD, 17 turns) given `/kilamu-code:orchestrate` and the four-feature fixture planned four tasks. Kilamu chose SUBAGENT mode, `kilamu verify` took all four tasks to VERIFIED with stored evidence runs, the execution ended COMPLETED, `npm test` passed 20/20, and `test/` was untouched. The model did the four tasks itself and spawned no subagent, so the chosen mode was not followed (see KNOWN_ISSUES.md).
+- **PostToolUse compression of Bash output (live, 2026-11-29).** Opt-in. With the fix to the output shape, a headless session saw the compressed summary in place of 13 KB of output and answered from it correctly. Output at Claude Code's read-back cap (30,000 characters) is left to Claude Code, which saves the full output to a file.
+- **SessionEnd hook (live, 2026-11-29).** It recorded its marker in 3 of 4 headless sessions. In one 2-turn `-p` session it did not, most likely because the process exited first.
 
 ### IMPLEMENTED BUT NOT FULLY VERIFIED
-- **The orchestrate skill driven autonomously by a model end-to-end.** The CLI workflow it uses is verified, and the skill text was checked against the CLI by the reviewers, but no autonomous model run of the full skill was executed.
 - **TEAM mode in a live interactive Agent Teams session.** Selection logic and the TaskCompleted gate are tested; live teammates were not spawned under Kilamu.
-- **SessionEnd hook.** Unit-tested; live firing not observed.
 - **Per-session task attribution through `CLAUDE_ENV_FILE`.** Implemented and safe when absent (tasks stay unattributed and ownership is never guessed). The live export was not observed: the live check was not run in this environment.
-- **PostToolUse automatic compression of Bash output.** Opt-in and off by default. Unit-level only; `updatedToolOutput` not exercised live.
 - **Statusline in a live interactive session.** Tested with real payload shapes, not installed in a live UI.
 - **Windows.** CI runs the full test suite on Windows × Node 22. No live Claude Code session on Windows yet. `.cmd` tools other than npm/npx cannot be verification commands; see KNOWN_ISSUES.md.
 - **Session-start engagement hint (ADR-016).** On by default. In one probe the model then invoked `orchestrate` on its own (+14% cost on that task, n = 1). Not measured at scale: the paid run was dropped on 2026-11-29, and Kilamu makes no cost-saving claim.
