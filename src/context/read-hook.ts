@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
+import { isSensitivePath, safeResolve } from '../core/paths.ts';
 import type { ReadTracker } from './dedup.ts';
 
 /** Files above this size are recorded without a content hash (their re-reads then never count as unchanged). */
@@ -10,10 +11,30 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.length ? 
 const count = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
 
 /**
+ * sha256 of a regular file up to READ_HASH_MAX_BYTES, else null. Opened non-blocking and checked with
+ * fstat on the same descriptor, so FIFOs, devices and sockets are never read (a FIFO or /dev/zero
+ * reports size 0 and would otherwise block or stream forever).
+ */
+function hashRegularFile(file: string): string | null {
+  let fd: number | null = null;
+  try {
+    fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > READ_HASH_MAX_BYTES) return null;
+    return createHash('sha256').update(readFileSync(fd)).digest('hex');
+  } catch {
+    return null; // unreadable or vanished: recorded without a hash
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+}
+
+/**
  * Record a PostToolUse `Read` payload for duplicate-read measurement (ADR-017). Record only.
  * Returns the recorded key, or null when the payload is not a trackable read: another tool, no
- * session, a relative path, or a file outside the project. A ranged read (`offset`/`limit`) is its
- * own key, so reading two parts of a file is not a duplicate.
+ * session, a relative path, a file outside the project (lexically or through a symlink), or a
+ * sensitive path (secrets are never recorded, not even as a hash). A ranged read is its own key;
+ * Read offsets are 1-based, so offset 0 or 1 without a limit is the same key as a full read.
  */
 export function recordReadPayload(payload: Record<string, unknown>, root: string, tracker: ReadTracker): string | null {
   if (payload.tool_name !== 'Read') return null;
@@ -23,15 +44,16 @@ export function recordReadPayload(payload: Record<string, unknown>, root: string
   if (!sid || !file || !isAbsolute(file)) return null;
   const rel = relative(root, file);
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-  const offset = count(input.offset);
-  const limit = count(input.limit);
-  const key = offset === null && limit === null ? rel : `${rel}#L${offset ?? 0}+${limit ?? 'end'}`;
-  let sha: string | null = null;
   try {
-    if (statSync(file).size <= READ_HASH_MAX_BYTES) sha = createHash('sha256').update(readFileSync(file)).digest('hex');
+    safeResolve(root, rel); // rejects symlinks that resolve outside the project
   } catch {
-    // unreadable or vanished: recorded without a hash
+    return null;
   }
-  tracker.recordRead(sid, key, sha);
+  if (isSensitivePath(rel)) return null;
+  const rawOffset = count(input.offset);
+  const offset = rawOffset !== null && rawOffset <= 1 ? null : rawOffset;
+  const limit = count(input.limit);
+  const key = offset === null && limit === null ? rel : `${rel}#L${offset ?? 1}+${limit ?? 'end'}`;
+  tracker.recordRead(sid, key, hashRegularFile(file));
   return key;
 }

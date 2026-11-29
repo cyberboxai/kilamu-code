@@ -52,7 +52,8 @@ Large outputs are piped in with `<cmd> 2>&1 | kilamu compress --source "<cmd>"`,
 **Feeding it.** The opt-in PostToolUse hook on `Read` feeds it (`kilamu config set context.trackReads true`). The hook:
 - keys a full read by its path, and a ranged read (`offset`/`limit`) by path plus range;
 - hashes files up to 5 MB;
-- ignores files outside the project;
+- ignores files outside the project (also through symlinks) and sensitive paths such as `.env`;
+- hashes regular files only, never FIFOs or devices;
 - never changes the tool output;
 - runs through a slim entry point (`src/context/read-hook-main.ts`), about 0.8 s per Read while enabled and about 8 ms while disabled (MEASURED).
 
