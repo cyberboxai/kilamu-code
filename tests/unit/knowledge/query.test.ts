@@ -165,7 +165,7 @@ describe('neighbors', () => {
   });
 });
 
-describe('impact across Prisma, TypeORM and Rails stacks', () => {
+describe('impact across Prisma, TypeORM, Rails and JPA stacks', () => {
   let rt: Runtime;
   let kg: KnowledgeGraph;
   let cleanup: () => void;
@@ -186,6 +186,10 @@ describe('impact across Prisma, TypeORM and Rails stacks', () => {
         '    t.references "account", null: false, foreign_key: true', '  end', 'end', '',
       ].join('\n'),
       'app/models/order.rb': ['class Order < ApplicationRecord', '  belongs_to :account', 'end', ''].join('\n'),
+      'src/main/java/app/model/Payment.java': [
+        'package app.model;', 'import jakarta.persistence.*;', '@Entity', '@Table(name = "payments")', 'public class Payment {',
+        '  @Id private Long id;', '  @ManyToOne @JoinColumn(name = "account_id") private Account account;', '}', '',
+      ].join('\n'),
     });
     cleanup = p.cleanup;
     rt = memoryRuntime(p.root);
@@ -199,10 +203,10 @@ describe('impact across Prisma, TypeORM and Rails stacks', () => {
 
   it('seeds every stack\'s account_id column and orders schema files before models', () => {
     const report = kg.impact('account_id');
-    expect(report.seeds).toEqual(expect.arrayContaining(['column:customers.account_id', 'column:invoice.account_id', 'column:orders.account_id']));
+    expect(report.seeds).toEqual(expect.arrayContaining(['column:customers.account_id', 'column:invoice.account_id', 'column:orders.account_id', 'column:payments.account_id']));
     const paths = (layer: string) => report.layers.find((l) => l.layer === layer)?.entries.map((e) => e.path) ?? [];
     expect(paths('database')).toEqual(expect.arrayContaining(['prisma/schema.prisma', 'db/schema.rb']));
-    expect(paths('model')).toEqual(expect.arrayContaining(['app/models/order.rb', 'src/entities/invoice.entity.ts']));
+    expect(paths('model')).toEqual(expect.arrayContaining(['app/models/order.rb', 'src/entities/invoice.entity.ts', 'src/main/java/app/model/Payment.java']));
     const layers = report.layers.map((l) => l.layer);
     expect(layers.indexOf('database')).toBeLessThan(layers.indexOf('model'));
   });

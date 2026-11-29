@@ -17,6 +17,7 @@
 - **Heuristic parsing.** Extractors are regex and line scanners (no Tree-sitter), and every edge has confidence < 1. Call edges are not extracted. Kotlin bases are always EXTENDS, and C# interfaces are recognised only by the `I` prefix convention. The JS lexer ignores regex literals. YAML, TOML and JSON extraction covers top-level keys and dependency lists only.
 - **ORM and schema mapping limits.**
   - **Customised naming.** TypeORM naming strategies, Rails custom inflections and Prisma `@@map` set at runtime are invisible.
+  - **JPA implicit names** assume Spring Boot's default physical naming (snake_case). Plain Hibernate keeps the names as written, so implicit tables and columns can differ there. Explicit `@Table`/`@Column`/`@JoinColumn` names are exact. `orm.xml` mappings are not read.
   - **TypeORM embedded entities.** `@Column(() => Address)` produces no columns; TypeORM creates prefixed ones.
   - **Dropped columns persist.** A column dropped by a Rails migration stays in the column set used for linking: migrations are read additively, and only `db/schema.rb` reflects the current schema.
   - **Prisma multi-file schemas.**

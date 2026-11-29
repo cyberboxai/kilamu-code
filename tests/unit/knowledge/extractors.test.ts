@@ -670,3 +670,69 @@ describe('ORM extractor re-review regressions', () => {
     expect(edge(r, 'column:post.authorid', 'REFERENCES', 'column:user.id')?.confidence).toBeLessThanOrEqual(0.6);
   });
 });
+
+describe('JPA / Hibernate entities in the JVM extractor', () => {
+  const S = (rel: string, cls: string) => `symbol:${rel}#${cls}`;
+  it('Java: tables, columns (explicit, implicit snake_case, multi-line), owning relations; skips non-columns', () => {
+    const rel = 'src/main/java/app/Order.java';
+    const r = jvm.extract(rel, [
+      'package app;', 'import jakarta.persistence.*;', '',
+      '@Entity', '@Table(name = "shop_orders", schema = "sales")', 'public class Order {',
+      '  @Id @GeneratedValue private Long id;',
+      '  @Column(', '    name = "total_cents",', '    nullable = false)', '  private long totalCents;',
+      '  private String createdBy;',
+      '  @ManyToOne(fetch = FetchType.LAZY)', '  @JoinColumn(name = "customer_ref")', '  private Customer customer;',
+      '  @ManyToOne private SalesRep salesRep;',
+      '  @OneToMany(mappedBy = "order") private List<LineItem> items;',
+      '  @Transient private String cache;',
+      '  private static final long serialVersionUID = 1L;',
+      '  public long getTotalCents() { return totalCents; }',
+      '}', '',
+      'class NotAnEntity { private String x; }', '',
+    ].join('\n'));
+    const O = S(rel, 'Order');
+    expect(edge(r, O, 'READS', 'table:shop_orders')?.confidence).toBeLessThanOrEqual(0.6);
+    for (const c of ['id', 'total_cents', 'created_by', 'customer_ref', 'sales_rep_id']) expect(edge(r, O, 'READS', `column:shop_orders.${c}`), c).toBeDefined();
+    expect(edge(r, 'column:shop_orders.customer_ref', 'REFERENCES', 'table:customer')).toBeDefined();
+    expect(edge(r, 'column:shop_orders.sales_rep_id', 'REFERENCES', 'table:sales_rep')).toBeDefined();
+    const cols = r.edges.filter((e) => e.src === O && e.dst.startsWith('column:')).map((e) => e.dst);
+    expect(cols.some((c) => /items|cache|serial|get_total/.test(c))).toBe(false);
+    expect(r.edges.some((e) => e.src === S(rel, 'NotAnEntity') && e.rel === 'READS')).toBe(false);
+    expect(sym(r, 'Order.getTotalCents')).toMatchObject({ kind: 'method' });
+    expectHeuristic(r);
+  });
+
+  it('Kotlin: primary-constructor and body properties, use-site targets, inverse sides skipped', () => {
+    const rel = 'src/main/kotlin/app/Customer.kt';
+    const r = jvm.extract(rel, [
+      'package app', 'import javax.persistence.*', '',
+      '@Entity', '@Table(name = "crm_customers")', 'class Customer(',
+      '    @Id @GeneratedValue val id: Long? = null,',
+      '    @field:Column(name = "email_address") val email: String,',
+      '    @ManyToOne @JoinColumn(name = "account_id") val account: Account,',
+      ') {',
+      '    var nickName: String? = null',
+      '    @Transient var cache: String? = null',
+      '    @OneToMany(mappedBy = "customer") val orders: List<Order> = emptyList()',
+      '    @OneToOne(mappedBy = "customer") val profile: Profile? = null',
+      '    fun display() = email',
+      '}', '',
+    ].join('\n'));
+    const C = S(rel, 'Customer');
+    for (const c of ['id', 'email_address', 'account_id', 'nick_name']) expect(edge(r, C, 'READS', `column:crm_customers.${c}`), c).toBeDefined();
+    expect(edge(r, 'column:crm_customers.account_id', 'REFERENCES', 'table:account')).toBeDefined();
+    const cols = r.edges.filter((e) => e.src === C && e.dst.startsWith('column:')).map((e) => e.dst);
+    expect(cols.some((c) => /cache|orders|profile|display/.test(c))).toBe(false);
+  });
+
+  it('uses same-file entity tables and referencedColumnName for foreign keys', () => {
+    const rel = 'src/main/java/app/Model.java';
+    const r = jvm.extract(rel, [
+      '@Entity @Table(name = "orgs") class Org { @Id private String code; }',
+      '@Entity class Team {',
+      '  @ManyToOne @JoinColumn(referencedColumnName = "code") private Org org;',
+      '}', '',
+    ].join('\n'));
+    expect(edge(r, 'column:team.org_code', 'REFERENCES', 'column:orgs.code')).toBeDefined();
+  });
+});

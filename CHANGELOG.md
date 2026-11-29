@@ -4,6 +4,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Knowledge graph: JPA/Hibernate.** The JVM extractor (parser version 2) maps `@Entity` classes in Java and Kotlin. Explicit names are used where given, otherwise Spring Boot's snake_case. Kotlin primary-constructor properties are covered, owning relations produce foreign keys, and `kilamu impact` follows columns into JPA entities.
 - **Knowledge graph: Prisma, TypeORM and ActiveRecord.**
   - Prisma: a new `prisma` language and extractor (models, `@map`/`@@map`, `@relation` foreign keys).
   - TypeORM: `@Entity` mapping in the TS/JS extractor, which moves to parser version 2 (re-indexes TS/JS).
