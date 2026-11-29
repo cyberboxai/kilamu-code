@@ -4,11 +4,21 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- Full A/B benchmark run (70 trials, `docs/benchmarks/ab-2026-11-29-04-44-14.*`). Correctness was equal at 35/35 per arm. Kilamu as installed costs +6.9% and was never engaged. Details are in `docs/COST_ENGINE.md`.
+- A/B harness v2: 4 new fixtures (`schema-rename`, `security-fix`, `log-triage`, `multi-feature`), plus reference solutions for all 7 that tests prove solvable. Also new: seeded arm-order shuffling (`--seed`), `--isolate`, per-trial loaded plugins and Kilamu engagement from `stream-json`.
 - GitHub Actions CI: typecheck and tests on Linux and macOS × Node 22 and 24, plus `claude plugin validate`. Actions are SHA-pinned, with a read-only token.
 - First A/B benchmark run against plain Claude Code (`docs/benchmarks/ab-2026-11-26-07-11-19.{json,md}`). Results and caveats are in `docs/COST_ENGINE.md`.
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
 
 ### Fixed
+- **Trial inputs.** The A/B harness copies only a fixture's git-visible files, so ignored local state no longer leaks into trials.
+- **Tamper check.** The hash now covers nested directories and uses the trial copy as its baseline.
+- **Plugin copy.** Arm B gets a staged copy of the plugin instead of the repository root, which kept the reference solutions discoverable.
+- **Isolation.** `--isolate` aborts when arm B does not load exactly arm A's plugins plus Kilamu.
+- **Built-in plugins.** Built-ins that differ between arms (`cc-plugin-*`) are tolerated and recorded. The easel chart tool is disallowed in both arms. Denied tool calls are recorded per trial.
+- **Trial environment.** Trials no longer inherit the parent Claude Code session's environment: session id, messaging socket, Agent Teams flag and `KILAMU_SESSION_ID`.
+- **Missing costs.** Timed-out sessions keep their partial stream, and missing costs are reported, not counted as 0.
+- **Log-triage log.** The log is no longer dropped by the `*.log` ignore rule.
 - `scripts/ab-bench.ts` records the output directory relative to the repository, so result files do not leak absolute local paths.
 
 ## [0.1.0] — 2026-11-25
