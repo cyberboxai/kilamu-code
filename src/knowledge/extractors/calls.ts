@@ -89,8 +89,8 @@ export interface CallSite {
  */
 export function emitCallEdges(
   b: ResultBuilder, sites: readonly CallSite[], scope: Pick<CallScope, 'selfWords' | 'imported'>,
-  /** Exact nesting from a syntax tree: declared function/class name → enclosing callable (null at file level). */
-  nesting?: ReadonlyMap<string, string | null>,
+  /** Exact nesting from a syntax tree: declared function/class name → enclosing callable of each declaration (null at file level). */
+  nesting?: ReadonlyMap<string, ReadonlySet<string | null>>,
 ): void {
   if (sites.length === 0) return;
   const rel = b.rel;
@@ -125,7 +125,7 @@ export function emitCallEdges(
   for (const x of sites) if (x.line > lastLine) lastLine = x.line;
   const owner = new Array<SymbolRecord | undefined>(lastLine + 1);
   for (const c of callers) for (let ln = c.lineStart; ln <= Math.min(c.lineEnd, lastLine); ln++) owner[ln] = c;
-  const seen = new Set<string>();
+  const seen = existingCalls(b);
   const byName = new Map(callers.map((c) => [c.name, c]));
 
   const resolve = (caller: SymbolRecord, qualifier: string | undefined, name: string, ln: number): { ref: NodeRef; confidence: number } | null => {
@@ -161,39 +161,64 @@ export function emitCallEdges(
   }
 }
 
+/** Caller→callee pairs already emitted into `b`, so a second pass (tree, then line scanner) adds no duplicates. */
+function existingCalls(b: ResultBuilder): Set<string> {
+  const seen = new Set<string>();
+  for (const e of b.edges) if (e.rel === 'CALLS') seen.add(`${e.src}\0${e.dst}`);
+  return seen;
+}
+
 /**
  * Tree path: nesting is exact, so file-level names and shadows come from the tree instead of line
  * containment (which was quadratic with many functions on one line, and wrong for same-line siblings).
- * Every site carries its exact owner.
+ * Every site carries its exact owner. A name declared both at file level and inside a callable is
+ * file-level everywhere except inside that callable, where the nested declaration shadows it.
  */
 function emitWithNesting(
   b: ResultBuilder, sites: readonly CallSite[], scope: Pick<CallScope, 'selfWords' | 'imported'>,
-  nesting: ReadonlyMap<string, string | null>, names: ReadonlySet<string>, callers: readonly SymbolRecord[],
+  nesting: ReadonlyMap<string, ReadonlySet<string | null>>, names: ReadonlySet<string>, callers: readonly SymbolRecord[],
 ): void {
   const rel = b.rel;
   const local = new Set<string>();
   const nestedIn = new Map<string, Set<string>>(); // enclosing callable → simple names declared inside it
   for (const s of b.symbols) {
     if (s.kind !== 'function' && s.kind !== 'class') continue;
-    const parent = nesting.get(s.name) ?? null;
-    if (parent) {
+    const parents = nesting.get(s.name);
+    if (!parents) { // kept from the heuristic extractor (a tree with syntax errors): treated as file-level
+      if (!s.name.includes('.')) local.add(s.name);
+      continue;
+    }
+    for (const parent of parents) {
+      if (parent === null) {
+        if (!s.name.includes('.')) local.add(s.name);
+        continue;
+      }
       const set = nestedIn.get(parent) ?? new Set<string>();
       set.add(simple(s.name));
       nestedIn.set(parent, set);
-    } else if (!s.name.includes('.')) local.add(s.name);
+    }
   }
+  /** True when `name` is declared inside the caller or any callable enclosing it. */
+  const shadowedAt = (caller: string, name: string): boolean => {
+    const visited = new Set<string>();
+    const queue = [caller];
+    while (queue.length && visited.size < 256) {
+      const p = queue.pop()!;
+      if (visited.has(p)) continue;
+      visited.add(p);
+      if (nestedIn.get(p)?.has(name)) return true;
+      for (const up of nesting.get(p) ?? []) if (up !== null) queue.push(up);
+    }
+    return false;
+  };
   const byName = new Map(callers.map((c) => [c.name, c]));
-  const seen = new Set<string>();
+  const seen = existingCalls(b);
   for (const site of sites) {
     const caller = site.owner ? byName.get(site.owner) : undefined;
     if (!caller) continue;
     let target: { ref: NodeRef; confidence: number } | null = null;
     if (site.qualifier === undefined) {
-      let shadowed = false;
-      for (let p: string | null | undefined = caller.name, hops = 0; p && hops < 64; p = nesting.get(p), hops++) {
-        if (nestedIn.get(p)?.has(site.name)) { shadowed = true; break; }
-      }
-      if (!shadowed) {
+      if (!shadowedAt(caller.name, site.name)) {
         if (local.has(site.name)) target = { ref: symbolRef(rel, site.name), confidence: CALL_CONF.local };
         else {
           const binding = scope.imported.get(site.name);

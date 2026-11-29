@@ -98,6 +98,30 @@ describe.skipIf(!syntax)('Tree-sitter review regressions', () => {
     expect(calls(flow)).toEqual(['Widget.render -> src/flow.js#helper']);
   });
 
+  it('a nested function shadows a same-named file-level one only inside its parent', () => {
+    const r = ts.extract('src/dup.ts', src(
+      'export function helper() { return 1; }',
+      'function f() {', '  function helper() { return 2; }', '  return helper();', '}',
+      'export function g() { return helper(); }',
+    ), withTree());
+    expect(calls(r)).toEqual(['g -> src/dup.ts#helper']);
+    const py = python.extract('app/dup.py', src('def helper():', '    return 1', '', 'def f():', '    class helper:', '        pass', '    return helper()', '', 'def g():', '    return helper()'), withTree());
+    expect(calls(py)).toEqual(['g -> app/dup.py#helper']);
+  });
+
+  it('a tree with a grammar gap keeps its own calls and adds the line scanner\'s', () => {
+    // tree-sitter-typescript 0.23.2 reports an error on a property named `abstract` (valid TypeScript).
+    const text = src(
+      'interface Flags { abstract: boolean }',
+      'function a() { return 1; }', 'function b() { return 2; }',
+      'export function run() { return `${a()}` + b(); }',
+    );
+    const tree = syntax!.parse('typescript', text)!;
+    try { expect(tree.root.hasError).toBe(true); } finally { tree.dispose(); }
+    // `a()` inside the template is seen only by the tree; `b()` by both (emitted once).
+    expect(calls(ts.extract('src/flags.ts', text, withTree()))).toEqual(['run -> src/flags.ts#a', 'run -> src/flags.ts#b']);
+  });
+
   it('call resolution stays linear with thousands of functions on one line', () => {
     const resolve = (n: number) => {
       const text = `${Array.from({ length: n }, (_, i) => `function a${i}(b){return a${(i + 1) % n}(b)}`).join('')}\n`;
