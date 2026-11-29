@@ -886,3 +886,105 @@ describe('PHP extractor (Laravel, Eloquent, Doctrine)', () => {
     expectHeuristic(r);
   });
 });
+
+describe('PHP review regressions', () => {
+  const colsOf = (r: ExtractResult, prefix: string) => r.symbols.filter((s) => s.kind === 'column' && s.name.startsWith(prefix)).map((s) => s.name).sort();
+
+  it('only column-type Blueprint calls define columns; drops and renames only touch', () => {
+    const rel = 'database/migrations/2026_11_02_000000_alter_users.php';
+    const r = php.extract(rel, [
+      '<?php', 'return new class extends Migration {', '    public function up(): void', '    {',
+      "        Schema::table('users', function (Blueprint $table) {",
+      "            $table->after('email', function (Blueprint $table) { $table->string('addr'); });",
+      "            $table->renameIndex('a_idx', 'b_idx');", "            $table->rename('members');",
+      "            $table->dropMorphs('taggable');", "            $table->dropConstrainedForeignId('z_id');",
+      "            $table->dropSpatialIndex('geo_idx');", "            $table->dropFullText('body_ft');",
+      "            $table->ulidMorphs('owner');", "            $table->dropColumn('r', 's');", "            $table->uuid();",
+      '        });', '    }', '};', '',
+    ].join('\n'));
+    const f = `file:${rel}`;
+    expect(colsOf(r, 'users.')).toEqual(['users.addr', 'users.owner_id', 'users.owner_type', 'users.uuid']);
+    for (const c of ['taggable_id', 'taggable_type', 'z_id', 'r', 's']) expect(edge(r, f, 'MIGRATES_TO', `column:users.${c}`), c).toBeDefined();
+    // Anonymous migration methods are not global functions.
+    expect(r.symbols.filter((s) => s.kind === 'function')).toEqual([]);
+  });
+
+  it('reads constrained() named/positional arguments and multi-line chains', () => {
+    const r = php.extract('database/migrations/2026_11_03_000000_create_posts.php', [
+      '<?php', "Schema::connection('tenant')->create('posts', function (Blueprint $table) {",
+      "    $table->foreignId('category_id')->constrained(table: 'cats');",
+      "    $table->foreignId('owner_id')->constrained('people', 'uid');",
+      "    $table->foreignId('editor_id')", "          ->constrained(column: 'uid');",
+      "    $table->unsignedBigInteger('x_ref');", "    $table->foreign('x_ref')", "          ->references('code')", "          ->on('xs');",
+      '});', '',
+    ].join('\n'));
+    expect(sym(r, 'posts')).toMatchObject({ kind: 'table' });
+    expect(edge(r, 'column:posts.category_id', 'REFERENCES', 'column:cats.id')).toBeDefined();
+    expect(edge(r, 'column:posts.owner_id', 'REFERENCES', 'column:people.uid')).toBeDefined();
+    expect(edge(r, 'column:posts.editor_id', 'REFERENCES', 'column:editor_ids.uid')).toBeDefined();
+    expect(edge(r, 'column:posts.x_ref', 'REFERENCES', 'column:xs.code')).toBeDefined();
+    expect(r.edges.some((e) => e.dst === 'column:categories.id' || e.dst === 'column:people.id')).toBe(false);
+  });
+
+  it('maps only returned belongsTo relations, named foreign keys, self::class and bounded $fillable', () => {
+    const r = php.extract('app/Models/Invoice.php', [
+      '<?php', 'namespace App\\Models;', 'use Illuminate\\Database\\Eloquent\\Model;',
+      'abstract class BaseModel extends Model {}', 'class Invoice extends BaseModel {}',
+      'class Bill extends Model', '{',
+      "    protected $fillable = array('number', 'amount'), $hidden = ['password'];",
+      "    public function legacy() { return 'not_a_column'; }",
+      '    public function scopeForAccount($q) { $rel = $this->belongsTo(Account::class); return $q; }',
+      "    public function owner() { return $this->belongsTo(User::class, foreignKey: 'owner_uid'); }",
+      '    public function parent()', '    {', '        return $this', '            ->belongsTo(self::class);', '    }', '}', '',
+    ].join('\n'));
+    const S = 'symbol:app/Models/Invoice.php#App\\Models\\Bill';
+    const cols = r.edges.filter((e) => e.src === S && e.dst.startsWith('column:')).map((e) => e.dst).sort();
+    expect(cols).toEqual(['column:bills.amount', 'column:bills.number', 'column:bills.owner_uid', 'column:bills.parent_id']);
+    expect(edge(r, 'column:bills.parent_id', 'REFERENCES', 'table:bills')).toBeDefined();
+    expect(r.edges.some((e) => e.dst === 'table:base_models' || e.dst === 'table:selves')).toBe(false);
+  });
+
+  it('keeps Doctrine entities extending User and an unimported User base out of Eloquent', () => {
+    const r = php.extract('src/Entity/Admin.php', [
+      '<?php', 'namespace App\\Entity;', 'use Doctrine\\ORM\\Mapping as ORM;',
+      "#[ORM\\Entity] #[ORM\\Table(name: '`admin_users`')]", 'class Admin extends User', '{',
+      '    #[ORM\\Column(type: "string", options: [', "        'comment' => 'level',", '    ])]', '    private string $level;',
+      "    #[ORM\\Column(options: ['default' => 0])] private int $rank = 0;",
+      "    #[ORM\\ManyToOne(targetEntity: 'App\\Entity\\Region')]", '    private $region;',
+      '    #[ORM\\ManyToOne]', '    private Shop|null $shop = null;',
+      "    #[ORM\\OneToOne(inversedBy: 'admin')]", '    private ?Profile $profile = null;',
+      "    #[ORM\\OneToOne(mappedBy: 'admin')]", '    private ?Badge $badge = null;', '}',
+      "#[ORM\\Entity, ORM\\Table('things')] class Thing { #[ORM\\Id, ORM\\Column] private int $id; }",
+      'class Member extends User {}', '',
+    ].join('\n'));
+    const S = 'symbol:src/Entity/Admin.php#App\\Entity\\Admin';
+    expect(edge(r, S, 'READS', 'table:admin_users')).toBeDefined();
+    const cols = r.edges.filter((e) => e.src === S && e.dst.startsWith('column:')).map((e) => e.dst).sort();
+    expect(cols).toEqual(['column:admin_users.level', 'column:admin_users.profile_id', 'column:admin_users.rank', 'column:admin_users.region_id', 'column:admin_users.shop_id']);
+    expect(edge(r, 'column:admin_users.region_id', 'REFERENCES', 'column:region.id')).toBeDefined();
+    expect(edge(r, 'column:admin_users.shop_id', 'REFERENCES', 'column:shop.id')).toBeDefined();
+    expect(r.edges.some((e) => /column:(private|null)\./.test(e.dst) || e.dst === 'table:admins' || e.dst === 'table:members')).toBe(false);
+    expect(edge(r, 'symbol:src/Entity/Admin.php#App\\Entity\\Thing', 'READS', 'column:things.id')).toBeDefined();
+  });
+
+  it('applies route group prefixes, skips routes in strings and heredocs, and reads same-line attributes', () => {
+    const r = php.extract('routes/web.php', [
+      '<?php', "Route::prefix('admin')->middleware('auth')->group(function () {", "    Route::get('/dash', [Dash::class, 'show']);",
+      "    Route::group(['prefix' => 'reports'], function () { Route::post('run', fn () => 1); });", '});',
+      "Route::get('/', fn () => 'Route::get(\"/ghost\")');",
+      '$sql = <<<SQL', 'class Fake extends Model {', 'SQL;',
+      'class Ctl {', "    #[Route('/x')] public function x() {}", '    public function after() {}', '}', '',
+    ].join('\n'));
+    expect(r.symbols.filter((s) => s.kind === 'endpoint').map((s) => s.name).sort()).toEqual(['GET /', 'GET /admin/dash', 'POST /admin/reports/run']);
+    expect(r.symbols.some((s) => s.name === 'Fake')).toBe(false);
+    expect(sym(r, 'Ctl::x')).toMatchObject({ kind: 'method' });
+    expect(sym(r, 'Ctl::after')).toMatchObject({ kind: 'method' });
+  });
+
+  it('follows Laravel Str::snake and Doctrine underscore naming', () => {
+    expect(php.phpSnake('HTMLParser')).toBe('h_t_m_l_parser');
+    expect(php.phpSnake('OrderItem')).toBe('order_item');
+    expect(php.doctrineSnake('HTMLParser')).toBe('htmlparser');
+    expect(php.doctrineSnake('salesRep2Fa')).toBe('sales_rep2_fa');
+  });
+});
