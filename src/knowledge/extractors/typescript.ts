@@ -79,7 +79,8 @@ interface ImportSite {
 
 function importSites(code: string, starts: number[]): ImportSite[] {
   const sites: ImportSite[] = [];
-  for (const m of code.matchAll(IMPORT_FROM_RE)) sites.push({ spec: m[3]!, line: lineAt(starts, m.index), names: bindingNames(m[1]!) });
+  // `export … from` re-exports create no local binding: IMPORTS edge only.
+  for (const m of code.matchAll(IMPORT_FROM_RE)) sites.push({ spec: m[3]!, line: lineAt(starts, m.index), names: m[0].startsWith('export') ? [] : bindingNames(m[1]!) });
   for (const m of code.matchAll(SIDE_EFFECT_RE)) sites.push({ spec: m[2]!, line: lineAt(starts, m.index), names: [] });
   for (const m of code.matchAll(DYNAMIC_RE)) sites.push({ spec: m[2]!, line: lineAt(starts, m.index), names: [] });
   for (const m of code.matchAll(REQUIRE_RE)) sites.push({ spec: m[3]!, line: lineAt(starts, m.index), names: m[1] ? bindingNames(m[1]) : [] });
@@ -165,15 +166,16 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       const isFn = FUNC_VALUE_RE.test(m[3]!);
       const exported = Boolean(m[1]);
       if (exported || (isFn && depth === 0)) {
-        b.symbol(m[2]!, isFn ? 'function' : 'variable', ln, isFn ? end() : ln, line, exported);
+        b.symbol(m[2]!, isFn ? 'function' : 'variable', ln, isFn ? (arrowExpressionEnd(skel[i]!, ln) ?? end()) : ln, line, exported);
         local.add(m[2]!);
       }
       continue;
     }
     const owner = classes.length === 0 ? undefined : classes.find((c) => ln <= c.endLine && depth === c.depth + 1);
     if (owner) {
-      const mm = PROP_FN_RE.exec(line) ?? METHOD_RE.exec(line);
-      if (mm && !NOT_METHODS.has(mm[1]!)) b.symbol(`${owner.name}.${mm[1]!}`, 'method', ln, end(), line, false);
+      const prop = PROP_FN_RE.exec(line);
+      const mm = prop ?? METHOD_RE.exec(line);
+      if (mm && !NOT_METHODS.has(mm[1]!)) b.symbol(`${owner.name}.${mm[1]!}`, 'method', ln, (prop ? arrowExpressionEnd(skel[i]!, ln) : null) ?? end(), line, false);
     }
   }
 
@@ -190,11 +192,30 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     b.symbol(name, 'endpoint', ln, ln, (lines[ln - 1] ?? '').trim(), true);
     b.edge(fileRef(rel), 'DEFINES', `endpoint:${name}`, ln, CONF.endpoint);
   }
-  callEdges(b, skel, { selfWords: TS_SELF, imported: importedFrom });
+  callEdges(b, skel, { selfWords: TS_SELF, imported: importedFrom, memberDeclarations: true, jsx: /\.[jt]sx$/.test(rel) });
   return b.result();
 }
 
 const TS_SELF = new Set(['this']);
+
+/**
+ * End line of an arrow whose expression body closes on its own line (`=> x * 2`,
+ * `=> ({ a })`); null for block bodies and multi-line expressions. Without it,
+ * semicolon-free code ran `blockEnd` past the arrow into the next block.
+ */
+function arrowExpressionEnd(skelLine: string, ln: number): number | null {
+  const at = skelLine.lastIndexOf('=>');
+  if (at === -1) return null;
+  const body = skelLine.slice(at + 2).trim();
+  if (!body || body.startsWith('{')) return null;
+  let depth = 0;
+  for (let k = 0; k < skelLine.length; k++) {
+    const c = skelLine[k];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') depth--;
+  }
+  return depth === 0 ? ln : null;
+}
 const COLUMN_DECORATORS = ['Column', 'PrimaryColumn', 'PrimaryGeneratedColumn', 'CreateDateColumn', 'UpdateDateColumn', 'DeleteDateColumn', 'VersionColumn', 'ObjectIdColumn'];
 /** First argument of a relation decorator: `() => User`, legacy `type => User`, or a string target `'User'`. */
 const RELATION_TARGET_RE = /^\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?['"`]?([\w.]+)/;

@@ -3,33 +3,42 @@ import { symbolRef, type ImportBinding, type ResultBuilder } from './common.ts';
 
 /**
  * Heuristic call graph: `symbol CALLS symbol` edges from each function/method
- * body to callees that resolve in the same file or through a named import.
+ * body to callees that resolve in the same file or through an import.
  *
  * Only calls that resolve are emitted. Unknown callees produce nothing, so
  * the graph under-reports rather than invents edges:
- *  - `foo()` → a local function/class `foo`, or a named import `foo`.
+ *  - `foo()` → a file-level function/class `foo`, or a named import `foo`.
+ *    A function or class nested in another function is not file-level: it
+ *    resolves nowhere, and inside its parent it shadows an import of the same name.
  *  - `this.foo()` / `self.foo()` → method `foo` of the caller's own class.
  *  - `ns.foo()` → `foo` in the file a namespace import `ns` resolves to, or
  *    a local `ns.foo` method (static call).
  *  - `new Foo()` → class `Foo`.
  * Chained calls (`a.b.c()`), calls on other receivers and default imports
- * are not resolved. Confidence stays below the definition level because names
- * can be shadowed by locals the scanner does not track.
+ * are not resolved. Confidence equals resolved inheritance (the same
+ * file-or-import resolution); locals that shadow a name are not tracked.
  */
-export const CALL_CONF = { local: 0.7, imported: 0.65 } as const;
+export const CALL_CONF = { local: 0.85, imported: 0.85 } as const;
 
 /** A name right after one of these is being declared, not called. */
-const DECLARING = /(?:^|[^\w$])(?:function\*?|def|fn|func|class|interface|record|struct|enum)\s*$/;
+const DECLARING = /(?:^|[^\w$])(?:function\s*\*?|def|class|interface|enum)\s*$/;
+/** Text that can precede a member declaration (`{ sum(x) {`, `, get total(): T`). */
+const MEMBER_PREFIX = /(?:^|[{,;*]|\b(?:get|set|async|static|public|private|protected|readonly|abstract|override|declare))\s*$/;
 
 export interface CallScope {
   /** Language receiver words that mean "this object": `this`, `self`. */
   selfWords: ReadonlySet<string>;
-  /** Named imports: local name → defining file and exported name ('*' for namespaces). */
+  /** Import bindings: local name → defining file and exported name ('*' namespace, 'default'). */
   imported: ReadonlyMap<string, ImportBinding>;
+  /** C-like member syntax: skip `name(…) {` / `name(…):` declarations (object-literal and type-literal members). */
+  memberDeclarations?: boolean;
+  /** JSX/TSX: skip text between a tag's `>` and the next `<`. */
+  jsx?: boolean;
 }
 
 const isCallable = (s: SymbolRecord): boolean => s.kind === 'function' || s.kind === 'method';
 const simple = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
+const contains = (outer: SymbolRecord, inner: SymbolRecord): boolean => outer.lineStart <= inner.lineStart && inner.lineEnd <= outer.lineEnd;
 
 /**
  * Emit CALLS edges for the symbols already in `b`. `lines` must have comments
@@ -39,23 +48,40 @@ const simple = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
 export function callEdges(b: ResultBuilder, lines: readonly string[], scope: CallScope): void {
   const rel = b.rel;
   const names = new Set(b.symbols.filter((s) => s.kind !== 'column' && s.kind !== 'endpoint').map((s) => s.name));
-  // Unqualified callees: top-level functions and classes (names without a member dot).
-  const local = new Set(b.symbols.filter((s) => (s.kind === 'function' || s.kind === 'class') && !s.name.includes('.')).map((s) => s.name));
   const callers = b.symbols.filter(isCallable).sort((x, y) => x.lineStart - y.lineStart || y.lineEnd - x.lineEnd);
   if (callers.length === 0) return;
+  // A function/class nested in a callable is not file-level; inside its parent it shadows imports.
+  const parentOf = (s: SymbolRecord): SymbolRecord | undefined => {
+    let best: SymbolRecord | undefined;
+    for (const c of callers) {
+      if (c === s || !contains(c, s) || (c.lineStart === s.lineStart && c.lineEnd === s.lineEnd && b.symbols.indexOf(c) > b.symbols.indexOf(s))) continue;
+      if (!best || contains(best, c)) best = c;
+    }
+    return best;
+  };
+  const local = new Set<string>();
+  const shadows: Array<{ name: string; start: number; end: number }> = [];
+  for (const s of b.symbols) {
+    if (s.kind !== 'function' && s.kind !== 'class') continue;
+    const parent = parentOf(s);
+    if (parent) shadows.push({ name: simple(s.name), start: parent.lineStart, end: parent.lineEnd });
+    else if (!s.name.includes('.')) local.add(s.name);
+  }
   // Innermost caller per line: later-starting (nested) callers overwrite their parents.
   const owner = new Array<SymbolRecord | undefined>(lines.length + 1);
   for (const c of callers) for (let ln = c.lineStart; ln <= Math.min(c.lineEnd, lines.length); ln++) owner[ln] = c;
   const declaredAt = new Map<number, Set<string>>();
   for (const s of b.symbols) {
+    if (!isCallable(s) && s.kind !== 'class') continue;
     const set = declaredAt.get(s.lineStart) ?? new Set<string>();
     set.add(simple(s.name));
     declaredAt.set(s.lineStart, set);
   }
   const seen = new Set<string>();
 
-  const resolve = (caller: SymbolRecord, qualifier: string | undefined, name: string): { ref: NodeRef; confidence: number } | null => {
+  const resolve = (caller: SymbolRecord, qualifier: string | undefined, name: string, ln: number): { ref: NodeRef; confidence: number } | null => {
     if (qualifier === undefined) {
+      if (shadows.some((x) => x.name === name && x.start <= ln && ln <= x.end)) return null;
       if (local.has(name)) return { ref: symbolRef(rel, name), confidence: CALL_CONF.local };
       const binding = scope.imported.get(name);
       if (binding && binding.name !== '*' && binding.name !== 'default') return { ref: symbolRef(binding.file, binding.name), confidence: CALL_CONF.imported };
@@ -78,9 +104,12 @@ export function callEdges(b: ResultBuilder, lines: readonly string[], scope: Cal
     const line = lines[ln - 1]!;
     for (const m of callSites(line)) {
       const { qualifier, name } = m;
-      if (!qualifier && DECLARING.test(line.slice(0, m.index))) continue;
+      const before = line.slice(0, m.index);
+      if (!qualifier && DECLARING.test(before)) continue;
       if (!qualifier && declaredAt.get(ln)?.has(name)) continue; // the declaration itself (`foo(a) {`, `def foo(`)
-      const target = resolve(caller, qualifier, name);
+      if (!qualifier && scope.memberDeclarations && MEMBER_PREFIX.test(before) && /^[{:]/.test(afterParen(line, m.paren) ?? '')) continue;
+      if (scope.jsx && inJsxText(before)) continue;
+      const target = resolve(caller, qualifier, name, ln);
       if (!target) continue;
       const src = symbolRef(rel, caller.name);
       if (target.ref === src) continue; // recursion adds no impact information
@@ -90,6 +119,31 @@ export function callEdges(b: ResultBuilder, lines: readonly string[], scope: Cal
       b.edge(src, 'CALLS', target.ref, ln, target.confidence);
     }
   }
+}
+
+/** Trimmed text after the `)` matching the `(` at `open`; null when it does not close on this line. */
+function afterParen(line: string, open: number): string | null {
+  let depth = 0;
+  for (let i = open; i < line.length; i++) {
+    const c = line.charCodeAt(i);
+    if (c === 40) depth++;
+    else if (c === 41 && --depth === 0) return line.slice(i + 1).trimStart();
+  }
+  return null;
+}
+
+/** True when `before` ends inside JSX text: after a tag's `>` with no `{` or `<` since. */
+function inJsxText(before: string): boolean {
+  const lt = before.lastIndexOf('<');
+  if (lt === -1) return false;
+  let gt = -1;
+  for (let i = before.length - 1; i > lt; i--) {
+    if (before[i] === '>' && before[i - 1] !== '=' && before[i - 1] !== '-') {
+      gt = i;
+      break;
+    }
+  }
+  return gt > lt && gt > before.lastIndexOf('{');
 }
 
 const isIdent = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
@@ -109,8 +163,8 @@ function identBefore(line: string, end: number): { start: number; text: string }
  * Chained receivers (`a.b.c(`) yield nothing. A hand scanner back from each `(`, several times faster
  * than an equivalent lookbehind regex on large files.
  */
-export function callSites(line: string): Array<{ qualifier: string | undefined; name: string; index: number }> {
-  const out: Array<{ qualifier: string | undefined; name: string; index: number }> = [];
+export function callSites(line: string): Array<{ qualifier: string | undefined; name: string; index: number; paren: number }> {
+  const out: Array<{ qualifier: string | undefined; name: string; index: number; paren: number }> = [];
   for (let p = line.indexOf('('); p !== -1; p = line.indexOf('(', p + 1)) {
     let i = p;
     while (i > 0 && isSpace(line.charCodeAt(i - 1))) i--;
@@ -123,9 +177,9 @@ export function callSites(line: string): Array<{ qualifier: string | undefined; 
       while (k > 0 && isSpace(line.charCodeAt(k - 1))) k--;
       const q = identBefore(line, k);
       if (!q || (q.start > 0 && line.charCodeAt(q.start - 1) === 46)) continue; // chained or computed receiver
-      out.push({ qualifier: q.text, name: name.text, index: q.start });
+      out.push({ qualifier: q.text, name: name.text, index: q.start, paren: p });
     } else {
-      out.push({ qualifier: undefined, name: name.text, index: name.start });
+      out.push({ qualifier: undefined, name: name.text, index: name.start, paren: p });
     }
   }
   return out;

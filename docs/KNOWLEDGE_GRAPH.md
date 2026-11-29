@@ -37,14 +37,16 @@ Every heuristic edge has confidence < 1. **Kilamu does not claim semantic unders
 
 ### Call graph (TS/JS and Python)
 `symbol CALLS symbol` edges run from a function or method to each callee that resolves. Only resolved calls are emitted, so the graph under-reports rather than invents edges.
-- `foo()` resolves to a local top-level function or class, or to a named import (0.7 local, 0.65 imported).
+- `foo()` resolves to a file-level function or class, or to a named import. Confidence is 0.85, the same as resolved inheritance. A function or class nested inside another function is not file-level: calls to it resolve nowhere, and inside its parent it shadows an import of the same name.
 - `this.foo()`, `self.foo()` and `cls.foo()` resolve to a method of the caller's own class.
 - `ns.foo()` resolves through a namespace or module import (`import * as ns`, `import a.b as ns`), or to a local `ns.foo` method.
 - `new Foo()` and `Foo()` link to the class.
-- Not resolved: chained calls (`a.b.c()`), calls on other receivers, default imports, and generic calls written `foo<T>()`. Text inside strings and comments is ignored.
+- Not resolved: chained calls (`a.b.c()`), calls on other receivers, default imports, generic calls written `foo<T>()`, and calls inside constructors.
+- Not read as calls: text in strings (including nested template literals), comments and JSX text. Object-literal, class-expression and type-literal members (`sum(x) {`, `sum(): T`) and re-exports are not read as calls either.
+- Imported targets are not checked against the other file. A call through a barrel (`index.ts` re-exporting) points at the barrel's name, not at the definition.
 - A call inside a nested function is attributed to the innermost function. Recursion and repeated calls to the same callee add nothing.
 
-Impact analysis follows CALLS in reverse, from a callee to its callers. Context packs include callers and callees as neighbours.
+Impact analysis follows CALLS in reverse, from a callee to its callers. At 0.85, a direct caller in another file (1 × 0.85) outranks a file that only imports the callee's file (0.8 × 0.9 = 0.72). Context packs do not use CALLS yet: they follow file-level IMPORTS and REFERENCES only.
 
 ### Cross-layer linking
 Schema sources are indexed first: SQL, Prisma schemas, Rails schema snapshots and migrations, Laravel migrations. Then identifiers in code files are matched against known column names. Rails migrations are linked too, but only after all schema sources are in, so they never freeze an incomplete column set. Schema snapshots are not linked. Matching is snake-case-normalised, so `customerId` matches `customer_id`. Only names of at least 4 characters are considered, and a stoplist excludes generic names such as `name` and `status`. Each match yields `file REFERENCES column` at confidence 0.35.

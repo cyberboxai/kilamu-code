@@ -137,13 +137,29 @@ export function stripCLike(text: string, opts: { backtickStrings?: boolean; rust
   return { code: code.join(''), skeleton: skel.join('') };
 }
 
-/** Exclusive end of the string literal opening at `start`; '/"-strings stop at a newline. */
+/**
+ * Exclusive end of the string literal opening at `start`; '/"-strings stop at a newline.
+ * Template literals skip `${…}` interpolations, including nested templates inside them.
+ */
 function stringEnd(text: string, start: number, quote: string): number {
   for (let j = start + 1; j < text.length; j++) {
     const c = text.charCodeAt(j);
     if (c === 92) j++; // backslash escape
     else if (text[j] === quote) return j + 1;
     else if (c === 10 && quote !== '`') return j;
+    else if (quote === '`' && c === 36 && text[j + 1] === '{') j = interpolationEnd(text, j + 2) - 1;
+  }
+  return text.length;
+}
+
+/** Exclusive end of a `${…}` body starting at `from` (just after `${`), skipping strings inside it. */
+function interpolationEnd(text: string, from: number): number {
+  let depth = 1;
+  for (let j = from; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return j + 1;
+    else if (ch === '`' || ch === '"' || ch === "'") j = stringEnd(text, j, ch) - 1;
   }
   return text.length;
 }

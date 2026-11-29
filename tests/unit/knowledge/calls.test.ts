@@ -34,11 +34,58 @@ describe('call graph: TypeScript / JavaScript', () => {
     for (const e of r.edges.filter((x) => x.rel === 'CALLS')) expect(e.confidence).toBeLessThanOrEqual(CALL_CONF.local);
   });
 
-  it('attributes calls in nested functions to the innermost function', () => {
+  it('attributes calls in nested functions to the innermost function; nested names do not resolve', () => {
     const r = ts.extract('src/a.ts', [
       'function helper() {}', 'function outer() {', '  function inner() { helper(); }', '  return inner();', '}', '',
     ].join('\n'));
-    expect(calls(r)).toEqual(['symbol:src/a.ts#inner -> symbol:src/a.ts#helper @3', 'symbol:src/a.ts#outer -> symbol:src/a.ts#inner @4']);
+    expect(calls(r)).toEqual(['symbol:src/a.ts#inner -> symbol:src/a.ts#helper @3']);
+  });
+});
+
+describe('call graph review regressions (TS/JS)', () => {
+  const tsCalls = (rel: string, lines: string[], files: string[] = []) => calls(ts.extract(rel, [...lines, ''].join('\n'), exists(files)));
+
+  it('H1: a nested function neither becomes file-level nor lets an import leak into its parent', () => {
+    expect(tsCalls('src/t.ts', [
+      "import { validate } from './rules';", 'function a(x) {', '  function validate(y) { return !!y; }', '  return validate(x);', '}',
+      'export function b(x) {', '  return validate(x);', '}',
+    ], ['src/rules.ts'])).toEqual(['symbol:src/t.ts#b -> symbol:src/rules.ts#validate @7']);
+  });
+
+  it('H2: expression-bodied arrows end on their line without semicolons', () => {
+    expect(tsCalls('src/t.ts', [
+      "import { register } from './registry'", 'export const double = (x) => x * 2', 'register(double)', 'setup()', 'function setup() {', '  return 1', '}',
+    ], ['src/registry.ts'])).toEqual([]);
+    const r = ts.extract('src/c.ts', ["import { Get } from './nest'", 'export class Ctl {', '  handler = (x) => x + 1', "  @Get('/a')", '  find() { return 1 }', '}', ''].join('\n'), exists(['src/nest.ts']));
+    expect(calls(r)).toEqual([]);
+    expect(r.symbols.find((x) => x.name === 'Ctl.handler')).toMatchObject({ lineStart: 3, lineEnd: 3 });
+  });
+
+  it('M1/M2/M3: object-literal, class-expression, type-literal and generator declarations are not calls', () => {
+    expect(tsCalls('src/t.ts', [
+      'function sum(x) { return x; }', 'function total(x) { return x; }',
+      'function make() {', '  return {', '    sum(x) { return x + 1; },', '    get total() { return 1; },', '    set total(v) { },', '  };', '}',
+      'function factory() {', '  return class {', '    sum(x) { return x; }', '    async total() { return 1; }', '  };', '}',
+      'function run(opts: { sum(x: number): number }) {', '  return opts;', '}',
+      'function run2() {', '  const o: { sum(): void; total(a: number): void } = null as any;', '  interface Local { sum(x: number): number }',
+      '  type T = { sum(x: number): void };', '  let g: ReturnType<typeof sum>;', '  return o;', '}',
+      'function outer() {', '  const g = function *sum() { yield 1; };', '  const h = function* sum() { yield 1; };', '  return g;', '}',
+      'function caller(c) {', '  return c ? sum(1) : total(2);', '}',
+    ])).toEqual(['symbol:src/t.ts#caller -> symbol:src/t.ts#sum @32', 'symbol:src/t.ts#caller -> symbol:src/t.ts#total @32']);
+  });
+
+  it('M4/M5: JSX text and nested template literals are not code', () => {
+    expect(tsCalls('src/Help.tsx', ['function sum(x) { return x; }', 'export function Help() {', '  return <p>Use sum(a, b) to add. {sum(1)}</p>;', '}']))
+      .toEqual(['symbol:src/Help.tsx#Help -> symbol:src/Help.tsx#sum @3']);
+    expect(tsCalls('src/t.ts', ['function total(x) { return x; }', 'function render(xs) {', '  return `<ul>${xs.map((x) => `<li>see total(${x}) below</li>`).join(\'\')}</ul>`;', '}']))
+      .toEqual([]);
+  });
+
+  it('M6: re-exports bind nothing locally; import aliases resolve to the exported name', () => {
+    expect(tsCalls('src/t.ts', [
+      "import { charge as bill } from './billing';", "export { refund } from './billing';", "export { fetchAll as fetch } from './http';",
+      'class A {', "  go() { bill(1); charge(2); refund(3); fetch('/x'); }", '}',
+    ], ['src/billing.ts', 'src/http.ts'])).toEqual(['symbol:src/t.ts#A.go -> symbol:src/billing.ts#charge @5']);
   });
 });
 
@@ -87,8 +134,10 @@ describe('call graph: impact and neighbours', () => {
     const callers = kg.neighbors('symbol:src/core.ts#core', 'in').filter((e) => e.rel === 'CALLS').map((e) => e.src);
     expect(callers).toEqual(['symbol:src/mid.ts#mid']);
     const entries = kg.impact('core').layers.flatMap((l) => l.entries);
+    // Callers rank above files that merely import: the best path to top.ts runs through CALLS.
     const top = entries.find((e) => e.path === 'src/top.ts');
-    expect(top).toBeDefined();
+    expect(top?.via.some((v) => v.includes('-CALLS->'))).toBe(true);
+    expect(entries.find((e) => e.path === 'src/mid.ts')?.via).toEqual(['symbol:src/mid.ts#mid -CALLS-> symbol:src/core.ts#core']);
     expect(kg.neighbors('symbol:src/mid.ts#mid', 'in').some((e) => e.rel === 'CALLS' && e.src === 'symbol:src/top.ts#top')).toBe(true);
     rt.close();
   });
