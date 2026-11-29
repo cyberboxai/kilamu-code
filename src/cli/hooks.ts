@@ -137,6 +137,7 @@ export async function postToolUse(app: CoreApp, p: Payload): Promise<HookOutcome
   const cfg = app.rt.config.context;
   if (!cfg.compressToolOutput || p.tool_name !== 'Bash') return { exitCode: 0 };
   const resp = (typeof p.tool_response === 'object' && p.tool_response !== null ? p.tool_response : {}) as Record<string, unknown>;
+  if (resp.isImage === true) return { exitCode: 0 };
   const out = [s(resp.stdout), s(resp.stderr)].filter(Boolean).join('\n');
   if (out.length < cfg.compressThresholdChars) return { exitCode: 0 };
   const input = (typeof p.tool_input === 'object' && p.tool_input !== null ? p.tool_input : {}) as Record<string, unknown>;
@@ -145,7 +146,10 @@ export async function postToolUse(app: CoreApp, p: Payload): Promise<HookOutcome
   const [{ compressAndStore, renderSummary }, { ArtifactStore }] = await Promise.all([import('../context/compress.ts'), import('../context/artifacts.ts')]);
   const summary = compressAndStore(new ArtifactStore(app.rt), out, { source: command.slice(0, 200), command: command.slice(0, 200), kind: 'command-output' });
   const text = `${fenceUntrusted(`compressed output of ${command.slice(0, 80)}`, renderSummary(summary))}\n[Kilamu compressed ${out.length} chars of output; full text: kilamu artifact show ${summary.artifactId}]`;
-  return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: text } }), exitCode: 0 };
+  // Built-in tools take a replacement only in their own output shape (Bash: stdout/stderr/interrupted/isImage);
+  // anything else is silently ignored by Claude Code. Verified live 2026-11-29: a plain string was dropped.
+  const updatedToolOutput = { stdout: text, stderr: '', interrupted: resp.interrupted === true, isImage: false };
+  return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput } }), exitCode: 0 };
 }
 
 const HANDLERS: Record<string, (app: CoreApp, p: Payload) => HookOutcome | Promise<HookOutcome>> = {
