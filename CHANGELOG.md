@@ -27,6 +27,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
 
 ### Fixed
+- **Orchestration planned after the work.** In a live headless run the model implemented every task before writing the plan, so the selected SUBAGENT mode was never used. The orchestrate skill now says to plan before editing and that the lead does not implement delegated tasks, and `kilamu plan create` notes owned files that already have uncommitted changes. Re-verified live: the model planned first and dispatched four developer subagents.
 - **PostToolUse compression never applied.** Claude Code accepts a replacement for Bash output only in Bash's own shape (`stdout`, `stderr`, `interrupted`, `isImage`) and silently ignored the plain string Kilamu sent. Found by a live headless check, fixed and re-verified live. Output at Claude Code's read-back cap (30,000 characters by default) is no longer replaced: the hook sees only its head, and Claude Code keeps the full output in a file.
 - **Start-up time (ADR-018).** Every `kilamu` process used to load nearly the whole CLI, taking about 1.3 s. Now:
   - hooks use a lighter `CoreApp`, and commands load on demand;
