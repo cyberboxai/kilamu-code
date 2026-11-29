@@ -45,7 +45,8 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Heuristic extractors for TS/JS, Python, Go, Rust, JVM, C-family, C#, SQL, Markdown, config
 - ✅ SQL schema intelligence, cross-layer impact (customer_id fixture across 6 layers)
 - ✅ PDF text via `pdftotext`
-- ⏳ Tree-sitter parsers, call graphs, ORM mappers beyond Django and SQLAlchemy
+- ✅ ORM and schema mappers for Prisma, TypeORM and ActiveRecord (`db/schema.rb`, migrations, models), plus a Ruby extractor. Code links to their columns, verified by a cross-stack impact test.
+- ⏳ Tree-sitter parsers, call graphs, Hibernate/JPA mapping
 
 ## Phase 6: Production readiness 🟡
 - ✅ Security review, with HIGH and MEDIUM findings fixed and regression-tested

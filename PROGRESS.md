@@ -57,7 +57,7 @@ These have automated tests, and where noted, live or dogfood evidence.
 
 ### PARTIALLY IMPLEMENTED
 - **Duplicate-read tracking.** The API exists and is tested; no hook feeds it.
-- **Knowledge graph depth.** No call graph, no Tree-sitter, and ORM mapping only for Django and SQLAlchemy. YAML, TOML and JSON cover top-level keys and dependencies only.
+- **Knowledge graph depth.** No call graph and no Tree-sitter. ORM and schema mapping covers Django, SQLAlchemy, Prisma, TypeORM and ActiveRecord; Hibernate/JPA and PHP ORMs are not covered. YAML, TOML and JSON cover top-level keys and dependencies only.
 - **Tool intelligence.** Discovery covers project `.mcp.json` only, by name and transport. Recommendations come from keyword heuristics. A result cache API exists but is unused by commands.
 
 ### PLANNED
