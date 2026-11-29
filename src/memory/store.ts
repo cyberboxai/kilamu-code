@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, statSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { KilamuError } from '../core/errors.ts';
+import { writeFileAtomic } from '../core/fsx.ts';
 import { newId, nowIso, sha256 } from '../core/ids.ts';
 import type { Logger } from '../core/log.ts';
 import { isSensitivePath, safeResolve, toRel } from '../core/paths.ts';
@@ -123,18 +123,6 @@ function checkLine(field: string, value: unknown): number | undefined {
 function hashFile(abs: string): string | null {
   if (!existsSync(abs) || !statSync(abs).isFile()) return null;
   return sha256(readFileSync(abs));
-}
-
-/** Atomic, owner-only write. */
-function writeAtomic(file: string, content: string): void {
-  const tmp = `${file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
-  writeFileSync(tmp, content, { mode: 0o600, flag: 'wx' });
-  try {
-    renameSync(tmp, file);
-  } catch (e) {
-    rmSync(tmp, { force: true });
-    throw e;
-  }
 }
 
 function toItem(row: MemoryRow): MemoryItem {
@@ -421,10 +409,13 @@ export class MemoryStore {
   exportMarkdown(dir?: string): string[] {
     const target = dir === undefined ? this.memoryDir : safeResolve(this.root, dir);
     mkdirSync(target, { recursive: true, mode: 0o700 });
+    // Re-check once the directory exists (narrows a symlink swap between check and write), and
+    // write with the shared writer that refuses symlinked parents and targets.
+    if (dir !== undefined) safeResolve(this.root, dir);
     const items = this.exportJson();
     return CATEGORIES.map((cat) => {
       const file = join(target, `${cat}.md`);
-      writeAtomic(file, renderCategory(cat, items.filter((i) => i.category === cat)));
+      writeFileAtomic(file, renderCategory(cat, items.filter((i) => i.category === cat)), { refuseSymlinkTarget: true });
       return file;
     });
   }

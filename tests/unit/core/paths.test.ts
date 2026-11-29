@@ -48,6 +48,25 @@ describe('safeResolve', () => {
     expect(() => safeResolve(root, 'out/a/b/new.md')).toThrow(unsafe);
   });
 
+  it('accepts names that merely start with "..", relative inside links and a symlinked root', () => {
+    expect(safeResolve(root, '..cache/x')).toBe(join(root, '..cache', 'x'));
+    symlinkSync('src', join(root, 'rel-link'), 'dir');
+    expect(safeResolve(root, 'rel-link/new.ts')).toBe(join(root, 'rel-link', 'new.ts'));
+    const alias = join(outside, 'proj-alias');
+    symlinkSync(root, alias, 'dir');
+    expect(safeResolve(alias, 'src/a.ts')).toBe(join(alias, 'src', 'a.ts'));
+    expect(safeResolve(alias, 'src/new.md')).toBe(join(alias, 'src', 'new.md'));
+  });
+
+  it('reports unverifiable paths as UNSAFE_PATH, never a raw errno', () => {
+    expect(() => safeResolve(root, 'src/a.ts/child')).toThrow(unsafe);
+  });
+
+  it.runIf(process.platform === 'win32')('rejects a new file under a junction that points outside', () => {
+    symlinkSync(outside, join(root, 'j'), 'junction');
+    expect(() => safeResolve(root, 'j/new.md')).toThrow(unsafe);
+  });
+
   it('rejects a dangling symlink, which a write would follow outside the project', () => {
     symlinkSync(join(outside, 'not-yet.txt'), join(root, 'dangling.txt'));
     expect(() => safeResolve(root, 'dangling.txt')).toThrow(unsafe);

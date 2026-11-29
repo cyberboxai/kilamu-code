@@ -44,8 +44,9 @@ export function recordReadPayload(payload: Record<string, unknown>, root: string
   if (!sid || !file || !isAbsolute(file)) return null;
   const rel = relative(root, file);
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  let abs: string;
   try {
-    safeResolve(root, rel); // rejects symlinks that resolve outside the project
+    abs = safeResolve(root, rel); // rejects symlinks that resolve outside the project
   } catch {
     return null;
   }
@@ -54,6 +55,6 @@ export function recordReadPayload(payload: Record<string, unknown>, root: string
   const offset = rawOffset !== null && rawOffset <= 1 ? null : rawOffset;
   const limit = count(input.limit);
   const key = offset === null && limit === null ? rel : `${rel}#L${offset ?? 1}+${limit ?? 'end'}`;
-  tracker.recordRead(sid, key, hashRegularFile(file));
+  tracker.recordRead(sid, key, hashRegularFile(abs)); // the checked path, not the raw `a/../b` form
   return key;
 }
