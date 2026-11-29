@@ -1,6 +1,6 @@
 # Kilamu Code — Task Backlog
 
-Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ planned · ⛔ blocked.
+Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ planned · ⛔ blocked · ❌ dropped.
 
 ## Phase 0: Discovery and architecture ✅
 - ✅ Repository and environment assessment (empty repository; Node 22.23, Claude Code 2.1.332, Agent Teams flag set)
@@ -26,15 +26,17 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - 🟡 Duplicate-read tracking: opt-in Read hook records reads and `kilamu usage` reports repeats (ADR-017). Not observed live; acting on duplicates waits for data
 - 🟡 PostToolUse automatic compression: opt-in, not exercised live
 
-## Phase 3: Cost intelligence 🟡
+## Phase 3: Cost intelligence ✅
+Kilamu makes no cost-saving claim. These features measure and bound spend; they do not reduce it.
 - ✅ Usage samples from the statusline (MEASURED); labels everywhere
 - ✅ Budget estimates, budget stop, model policy, cost per verified task
 - ✅ Local deterministic benchmarks (`npm run bench`)
 - ✅ A/B benchmark harness (`scripts/ab-bench.ts`). First run on 2026-11-26: 3 tasks × 3 runs, 18/18 verified, overhead measured. Results are in `docs/COST_ENGINE.md`.
 - ✅ A/B harness v2: 7 fixtures with reference solutions proven by tests, tracked-files-only trials, seeded arm order, `--isolate`, engagement tracking
 - ✅ A/B benchmark at full protocol scale (2026-11-29): 70 trials, 35/35 verified per arm. Kilamu costs +6.9% and engaged in 0/35 sessions
-- ⏳ Kilamu engagement: make the plugin get used when it should (SessionStart hint or prompt hook) and benchmark the overhead
-- ⏳ A/B arm with explicit `/kilamu-code:orchestrate`, plus a wider trial allow-list (`sed`, `python3`, in-directory shell compounds)
+- ✅ Kilamu engagement: session-start hint, on by default (ADR-016). In one probe the model invoked `orchestrate` on its own (+14% cost on that task, n = 1)
+- ✅ A/B harness v3: explicit-invocation arm (`--arms A,B,C`), `--plugin-ref`, `--tool-profile wide|narrow` with the wider allow-list
+- ❌ Paid A/B run with the hint at scale (63 trials): dropped on 2026-11-29. Kilamu makes no cost-saving claim, so there is nothing for it to prove
 
 ## Phase 4: Persistent execution ✅
 - ✅ Durable state, checkpoints, bounded retries, attempt-bound verification
@@ -61,7 +63,11 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Update-safe statusline shim (R-07)
 
 ## Next up (priority order)
-1. Fix Kilamu engagement: it was never invoked in 35 A/B sessions. Then re-run the A/B with an explicit-invocation arm (needs consent). Tune mode thresholds from the data.
-2. Live TEAM-mode execution test with Agent Teams in an interactive session.
-3. Live validation of PostToolUse compression and SessionEnd.
-4. Tree-sitter extractors for TS/JS and Python.
+1. Tree-sitter parsers for TS/JS and Python, downloaded on first use with pinned hashes; the regex extractors stay as the fallback (ADR-019).
+2. Headless live checks (small paid `claude -p` runs): the orchestrate skill driven by a model end-to-end, PostToolUse compression of Bash output, and SessionEnd.
+3. Sensitive-path checks on the resolved path as well as the named one, in context packs and memory sources (follow-up from the PR #13 security review).
+4. Manual checks in an interactive session (not possible headless):
+   - TEAM mode with Agent Teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`): a plan with two independent writers forms a team, and the TaskCompleted gate blocks an unverified task.
+   - The statusline in the live UI (`kilamu statusline install --scope project`).
+   - A session on Windows with Git for Windows: SessionStart orientation, `kilamu verify` running `npm test`.
+5. Release prep: version bump, CHANGELOG release section, README claims check.
