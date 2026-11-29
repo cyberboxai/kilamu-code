@@ -95,7 +95,7 @@ interface ClassScope {
 
 export function extract(rel: string, text: string, ctx?: ExtractContext): ExtractResult {
   const b = new ResultBuilder(rel);
-  const { code, skeleton } = stripCLike(text, { backtickStrings: true });
+  const { code, skeleton } = stripCLike(text, { backtickStrings: true, templateInterpolation: true });
   const starts = lineIndex(code);
   const lines = code.split('\n');
   const skel = skeleton.split('\n');
@@ -166,7 +166,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       const isFn = FUNC_VALUE_RE.test(m[3]!);
       const exported = Boolean(m[1]);
       if (exported || (isFn && depth === 0)) {
-        b.symbol(m[2]!, isFn ? 'function' : 'variable', ln, isFn ? (arrowExpressionEnd(skel[i]!, ln) ?? end()) : ln, line, exported);
+        b.symbol(m[2]!, isFn ? 'function' : 'variable', ln, isFn ? (arrowExpressionEnd(skel, i) ?? end()) : ln, line, exported);
         local.add(m[2]!);
       }
       continue;
@@ -175,7 +175,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     if (owner) {
       const prop = PROP_FN_RE.exec(line);
       const mm = prop ?? METHOD_RE.exec(line);
-      if (mm && !NOT_METHODS.has(mm[1]!)) b.symbol(`${owner.name}.${mm[1]!}`, 'method', ln, (prop ? arrowExpressionEnd(skel[i]!, ln) : null) ?? end(), line, false);
+      if (mm && !NOT_METHODS.has(mm[1]!)) b.symbol(`${owner.name}.${mm[1]!}`, 'method', ln, (prop ? arrowExpressionEnd(skel, i) : null) ?? end(), line, false);
     }
   }
 
@@ -199,22 +199,39 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
 const TS_SELF = new Set(['this']);
 
 /**
- * End line of an arrow whose expression body closes on its own line (`=> x * 2`,
- * `=> ({ a })`); null for block bodies and multi-line expressions. Without it,
+ * 1-based end line of an arrow with an expression body (`=> x * 2`, `=> ({ a })`, or one
+ * continued over lines until brackets balance); null for block bodies. Without it,
  * semicolon-free code ran `blockEnd` past the arrow into the next block.
  */
-function arrowExpressionEnd(skelLine: string, ln: number): number | null {
-  const at = skelLine.lastIndexOf('=>');
+function arrowExpressionEnd(skel: string[], i: number): number | null {
+  const first = skel[i]!;
+  const at = first.lastIndexOf('=>');
   if (at === -1) return null;
-  const body = skelLine.slice(at + 2).trim();
-  if (!body || body.startsWith('{')) return null;
+  const body = first.slice(at + 2).trim();
+  if (body.startsWith('{')) return null;
+  const CONTINUES_AFTER = /[.?:+\-*/%&|^<>=,([{]\s*$/;
+  const CONTINUES_BEFORE = /^\s*(?:[.?:+\-*/%&|^<>=,)\]}]|=>)/;
   let depth = 0;
-  for (let k = 0; k < skelLine.length; k++) {
-    const c = skelLine[k];
-    if (c === '(' || c === '[' || c === '{') depth++;
-    else if (c === ')' || c === ']' || c === '}') depth--;
+  let seenBody = body.length > 0;
+  for (let k = i; k < skel.length && k < i + 200; k++) {
+    const line = skel[k]!;
+    if (k > i && line.trim()) {
+      if (!seenBody && line.trim().startsWith('{')) return null; // `=>` then a block on the next line
+      seenBody = true;
+    }
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c];
+      if (ch === '(' || ch === '[' || ch === '{') depth++;
+      else if (ch === ')' || ch === ']' || ch === '}') depth--;
+    }
+    if (depth < 0) return k + 1;
+    if (depth > 0 || !seenBody || CONTINUES_AFTER.test(line)) continue;
+    let n = k + 1;
+    while (n < skel.length && !skel[n]!.trim()) n++;
+    if (n < skel.length && CONTINUES_BEFORE.test(skel[n]!)) continue;
+    return k + 1;
   }
-  return depth === 0 ? ln : null;
+  return null;
 }
 const COLUMN_DECORATORS = ['Column', 'PrimaryColumn', 'PrimaryGeneratedColumn', 'CreateDateColumn', 'UpdateDateColumn', 'DeleteDateColumn', 'VersionColumn', 'ObjectIdColumn'];
 /** First argument of a relation decorator: `() => User`, legacy `type => User`, or a string target `'User'`. */

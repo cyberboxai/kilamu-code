@@ -94,7 +94,7 @@ export function lineAt(starts: number[], offset: number): number {
  * preserving offsets and newlines. Single/double-quoted strings end at a newline
  * so an unbalanced quote (e.g. a Rust lifetime) only desyncs one line.
  */
-export function stripCLike(text: string, opts: { backtickStrings?: boolean; rustLifetimes?: boolean } = {}): { code: string; skeleton: string } {
+export function stripCLike(text: string, opts: { backtickStrings?: boolean; rustLifetimes?: boolean; templateInterpolation?: boolean } = {}): { code: string; skeleton: string } {
   const code: string[] = [];
   const skel: string[] = [];
   const special = /[/'"`]/g;
@@ -119,7 +119,7 @@ export function stripCLike(text: string, opts: { backtickStrings?: boolean; rust
       pos = at + 1; // Rust lifetime (`'a`, `'_`), not a char literal.
       continue;
     } else if (ch === '"' || ch === "'" || (ch === '`' && opts.backtickStrings)) {
-      end = stringEnd(text, at, ch);
+      end = stringEnd(text, at, ch, opts.templateInterpolation === true);
       isString = true;
     } else {
       pos = at + 1;
@@ -139,29 +139,64 @@ export function stripCLike(text: string, opts: { backtickStrings?: boolean; rust
 
 /**
  * Exclusive end of the string literal opening at `start`; '/"-strings stop at a newline.
- * Template literals skip `${…}` interpolations, including nested templates inside them.
+ * With `interpolation` (JS/TS templates), `${…}` bodies are skipped, nested templates
+ * included. An interpolation that does not parse cleanly is ignored, falling back to
+ * the plain scan for the next backtick.
  */
-function stringEnd(text: string, start: number, quote: string): number {
+function stringEnd(text: string, start: number, quote: string, interpolation = false): number {
   for (let j = start + 1; j < text.length; j++) {
     const c = text.charCodeAt(j);
     if (c === 92) j++; // backslash escape
     else if (text[j] === quote) return j + 1;
     else if (c === 10 && quote !== '`') return j;
-    else if (quote === '`' && c === 36 && text[j + 1] === '{') j = interpolationEnd(text, j + 2) - 1;
+    else if (interpolation && quote === '`' && c === 36 && text[j + 1] === '{') {
+      const end = interpolationEnd(text, j + 2);
+      if (end !== -1) j = end - 1;
+    }
   }
   return text.length;
 }
 
-/** Exclusive end of a `${…}` body starting at `from` (just after `${`), skipping strings inside it. */
+/** Chars after which a `/` starts a regex literal rather than a division. */
+const REGEX_PRECEDER = /[(,=:[!&|?{};+\-*%<>~^]/;
+
+/**
+ * Exclusive end of a `${…}` body starting at `from` (just after `${`), skipping strings and
+ * regex literals inside it; -1 when it hits an unterminated string or the end of the text.
+ */
 function interpolationEnd(text: string, from: number): number {
   let depth = 1;
+  let prev = '{';
   for (let j = from; j < text.length; j++) {
-    const ch = text[j];
+    const ch = text[j]!;
     if (ch === '{') depth++;
     else if (ch === '}' && --depth === 0) return j + 1;
-    else if (ch === '`' || ch === '"' || ch === "'") j = stringEnd(text, j, ch) - 1;
+    else if (ch === '`' || ch === '"' || ch === "'") {
+      const end = stringEnd(text, j, ch, true);
+      if (end >= text.length && text[end - 1] !== ch) return -1;
+      if (ch !== '`' && text[end - 1] !== ch) return -1; // ended at a newline: not a string after all
+      j = end - 1;
+    } else if (ch === '/' && REGEX_PRECEDER.test(prev) && text[j + 1] !== '/' && text[j + 1] !== '*') {
+      const end = regexEnd(text, j);
+      if (end !== -1) j = end - 1;
+    }
+    if (!/\s/.test(ch)) prev = ch;
   }
-  return text.length;
+  return -1;
+}
+
+/** Exclusive end of a regex literal opening at `start` (same line, character classes honoured); -1 if none. */
+function regexEnd(text: string, start: number): number {
+  let inClass = false;
+  for (let j = start + 1; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === '\\') j++;
+    else if (ch === '\n') return -1;
+    else if (ch === '[') inClass = true;
+    else if (ch === ']') inClass = false;
+    else if (ch === '/' && !inClass) return j + 1;
+  }
+  return -1;
 }
 
 /** Replace every character except newlines with a space (offsets preserved). */

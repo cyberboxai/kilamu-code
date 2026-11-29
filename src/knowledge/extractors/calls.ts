@@ -78,6 +78,7 @@ export function callEdges(b: ResultBuilder, lines: readonly string[], scope: Cal
     declaredAt.set(s.lineStart, set);
   }
   const seen = new Set<string>();
+  const jsxText = scope.jsx ? jsxTextLines(lines) : null;
 
   const resolve = (caller: SymbolRecord, qualifier: string | undefined, name: string, ln: number): { ref: NodeRef; confidence: number } | null => {
     if (qualifier === undefined) {
@@ -102,12 +103,13 @@ export function callEdges(b: ResultBuilder, lines: readonly string[], scope: Cal
     const caller = owner[ln];
     if (!caller) continue;
     const line = lines[ln - 1]!;
+    if (jsxText?.[ln]) continue;
     for (const m of callSites(line)) {
       const { qualifier, name } = m;
       const before = line.slice(0, m.index);
       if (!qualifier && DECLARING.test(before)) continue;
       if (!qualifier && declaredAt.get(ln)?.has(name)) continue; // the declaration itself (`foo(a) {`, `def foo(`)
-      if (!qualifier && scope.memberDeclarations && MEMBER_PREFIX.test(before) && /^[{:]/.test(afterParen(line, m.paren) ?? '')) continue;
+      if (!qualifier && scope.memberDeclarations && MEMBER_PREFIX.test(before) && /^[{:]/.test(afterParen(lines, ln - 1, m.paren) ?? '')) continue;
       if (scope.jsx && inJsxText(before)) continue;
       const target = resolve(caller, qualifier, name, ln);
       if (!target) continue;
@@ -121,20 +123,47 @@ export function callEdges(b: ResultBuilder, lines: readonly string[], scope: Cal
   }
 }
 
-/** Trimmed text after the `)` matching the `(` at `open`; null when it does not close on this line. */
-function afterParen(line: string, open: number): string | null {
+/** Trimmed text after the `)` matching the `(` at `open` on line `idx` (0-based), within 10 lines; null if none. */
+function afterParen(lines: readonly string[], idx: number, open: number): string | null {
   let depth = 0;
-  for (let i = open; i < line.length; i++) {
-    const c = line.charCodeAt(i);
-    if (c === 40) depth++;
-    else if (c === 41 && --depth === 0) return line.slice(i + 1).trimStart();
+  for (let k = idx; k < lines.length && k < idx + 10; k++) {
+    const line = lines[k]!;
+    for (let i = k === idx ? open : 0; i < line.length; i++) {
+      const c = line.charCodeAt(i);
+      if (c === 40) depth++;
+      else if (c === 41 && --depth === 0) {
+        const rest = line.slice(i + 1).trimStart();
+        if (rest || k + 1 >= lines.length) return rest;
+        return (lines.slice(k + 1).find((l) => l.trim()) ?? '').trimStart();
+      }
+    }
   }
   return null;
 }
 
+/**
+ * JSX text lines (1-based flags): a line after one ending in a tag's `>`, or continuing such text,
+ * that holds no `<`, `{`, `}` or `;` — Prettier puts long element text on lines of its own.
+ */
+function jsxTextLines(lines: readonly string[]): boolean[] {
+  const out = new Array<boolean>(lines.length + 1).fill(false);
+  let afterTag = false;
+  let inText = false;
+  for (let k = 0; k < lines.length; k++) {
+    const t = lines[k]!.trim();
+    if (!t) continue;
+    const text: boolean = (afterTag || inText) && !/[<{};]/.test(t);
+    out[k + 1] = text;
+    inText = text;
+    afterTag = /(?:^|[^=\-])>$/.test(t);
+  }
+  return out;
+}
+
 /** True when `before` ends inside JSX text: after a tag's `>` with no `{` or `<` since. */
 function inJsxText(before: string): boolean {
-  const lt = before.lastIndexOf('<');
+  let lt = -1;
+  for (const m of before.matchAll(/<[A-Za-z/>]/g)) lt = m.index; // a tag, not a comparison
   if (lt === -1) return false;
   let gt = -1;
   for (let i = before.length - 1; i > lt; i--) {

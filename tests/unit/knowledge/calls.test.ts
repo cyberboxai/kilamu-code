@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ExtractResult } from '../../../src/knowledge/extractors/common.ts';
 import { CALL_CONF, blankQuotedStrings } from '../../../src/knowledge/extractors/calls.ts';
+import * as jvm from '../../../src/knowledge/extractors/jvm.ts';
 import * as python from '../../../src/knowledge/extractors/python.ts';
 import * as ts from '../../../src/knowledge/extractors/typescript.ts';
 import { Indexer } from '../../../src/knowledge/indexer.ts';
@@ -89,6 +90,43 @@ describe('call graph review regressions (TS/JS)', () => {
   });
 });
 
+describe('call graph re-review regressions', () => {
+  const tsCalls = (rel: string, lines: string[], files: string[] = []) => calls(ts.extract(rel, [...lines, ''].join('\n'), exists(files)));
+
+  it('R1: a regex literal inside ${} does not swallow the rest of the file', () => {
+    const r = ts.extract('src/t.ts', ['function total(x) { return x; }', 'function esc(s) {', '  return `\'${s.replace(/\'/g, "\\\\\'")}\'`;', '}',
+      'function after(x) {', '  return total(x);', '}', ''].join('\n'));
+    expect(r.symbols.find((x) => x.name === 'esc')).toMatchObject({ lineStart: 2, lineEnd: 4 });
+    expect(calls(r)).toEqual(['symbol:src/t.ts#after -> symbol:src/t.ts#total @6']);
+    // A backtick inside a regex in an interpolation, as in vitest's own sources.
+    const v = ts.extract('src/v.ts', ['function a(s) {', '  return `x${s.replace(/`/g, "\\\\`")}y`;', '}', 'function b() {', '  return a(1);', '}', ''].join('\n'));
+    expect(v.symbols.find((x) => x.name === 'a')).toMatchObject({ lineStart: 1, lineEnd: 3 });
+    expect(calls(v)).toEqual(['symbol:src/v.ts#b -> symbol:src/v.ts#a @5']);
+  });
+
+  it('R1: Kotlin backtick identifiers are not templates', () => {
+    const r = jvm.extract('src/test/kotlin/GreeterTest.kt', ['class GreeterTest {', '  fun `handles ${ open brace`() {}', '}', 'class Other {', '  fun run() {}', '}', ''].join('\n'));
+    expect(r.symbols.find((x) => x.name === 'GreeterTest')).toMatchObject({ lineStart: 1, lineEnd: 3 });
+    expect(r.symbols.some((x) => x.name === 'Other.run')).toBe(true);
+  });
+
+  it('R3: expression-bodied arrows that span lines end where their expression ends', () => {
+    const r = ts.extract('src/t.ts', ["import { connect } from './registry'", 'export const double = (x) =>', '  x * 2', 'connect()',
+      'export const fmt = (x) => format(', '  x,', ')', 'connect()', 'function format(x) {', '  return x', '}', ''].join('\n'), exists(['src/registry.ts']));
+    expect(r.symbols.find((x) => x.name === 'double')).toMatchObject({ lineStart: 2, lineEnd: 3 });
+    expect(r.symbols.find((x) => x.name === 'fmt')).toMatchObject({ lineStart: 5, lineEnd: 7 });
+    expect(calls(r)).toEqual(['symbol:src/t.ts#fmt -> symbol:src/t.ts#format @5']);
+  });
+
+  it('R4/R5: multi-line JSX text and multi-line member parameters are not calls', () => {
+    expect(tsCalls('src/Help.tsx', ['function sum(x) { return x; }', 'export function Help() {', '  return (', '    <p>', '      Use sum(a, b) to add numbers.', '    </p>', '  );', '}'])).toEqual([]);
+    expect(tsCalls('src/t.ts', ['function sum(x) { return x; }', 'function make() {', '  return {', '    sum(', '      x,', '    ) { return x; },', '  };', '}'])).toEqual([]);
+    // Comparisons are not tags: the call after them still counts.
+    expect(tsCalls('src/c.tsx', ['function sum(x) { return x; }', 'export function f(a, b, c, d) {', '  if (a < b && c > d) sum(1);', '}']))
+      .toEqual(['symbol:src/c.tsx#f -> symbol:src/c.tsx#sum @3']);
+  });
+});
+
 describe('call graph: Python', () => {
   it('resolves self/cls methods, from-imports and module imports; ignores strings', () => {
     const r = python.extract('app/services/orders.py', [
@@ -120,6 +158,23 @@ describe('call graph: Python', () => {
 describe('call graph: impact and neighbours', () => {
   let cleanup: (() => void) | undefined;
   afterEach(() => cleanup?.());
+
+  it('R2: many callers do not crowd importers and their dependents out of impact', async () => {
+    const files: Record<string, string> = { 'src/core.ts': 'export function hot() { return 1; }\n' };
+    for (let i = 0; i < 300; i++) files[`src/c${i}.ts`] = `import { hot } from './core';\nexport function c${i}() { return hot(); }\n`;
+    for (let j = 0; j < 5; j++) {
+      files[`src/mid${j}.ts`] = `import { hot } from './core';\nexport const mid${j} = [1].map(hot);\n`;
+      files[`src/top${j}.ts`] = `import { mid${j} } from './mid${j}';\nexport const top${j} = mid${j};\n`;
+    }
+    const p = tempProject(files);
+    cleanup = p.cleanup;
+    const rt = memoryRuntime(p.root);
+    await new Indexer(rt).index();
+    const report = new KnowledgeGraph(rt.db).impact('hot', { limit: 1000 });
+    const paths = new Set(report.layers.flatMap((l) => l.entries).map((e) => e.path));
+    for (let j = 0; j < 5; j++) expect(paths.has(`src/top${j}.ts`), `top${j}`).toBe(true);
+    rt.close();
+  }, 60_000);
 
   it('lets impact and neighbours follow callers across files', async () => {
     const p = tempProject({
