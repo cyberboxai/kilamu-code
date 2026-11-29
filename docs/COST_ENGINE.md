@@ -184,3 +184,17 @@ Three options prepare the next run. Measuring the ADR-016 hint needs all three.
 - **ESTIMATED cost.** Arms A and B cost about 0.09 USD per trial in the full run. Arm C runs orchestration (planning, possibly subagents, `kilamu verify`), and its cost is unknown, assumed to be 3–6× that. The total is about 10–20 USD.
 - **Probe first.** One group on `multi-feature`, about 1 USD, confirms that arm C's slash-command invocation works in `-p` mode.
 
+**Probe run (2026-11-29, 0.51 USD, n = 1, indicative only).**
+- **Settings.** `--runs 1 --tasks multi-feature --arms A,B,C --plugin-ref origin/feat/session-engagement-hint --isolate`, `wide` tools. Raw data: `docs/benchmarks/probe-2026-11-29-abc-multi-feature.json`.
+
+| arm | verified | cost USD | turns | duration | Kilamu engagement |
+|---|---|---|---|---|---|
+| A plain | yes | 0.148 | 8 | 46 s | none |
+| B + ADR-016 hint | yes | 0.169 (+14%) | 11 | 49 s | invoked `kilamu-code:orchestrate`, 1 `kilamu` CLI call |
+| C explicit `/kilamu-code:orchestrate` | yes | 0.190 (+29%) | 11 | 90 s | 4 `kilamu` CLI calls (the slash invocation works in `-p` mode) |
+
+- **The hint changed behaviour.** With it, the model invoked Kilamu on its own. The full run without the hint had 0 of 35.
+- **No arm spawned a subagent.** On this task Kilamu added planning and verification cost but no parallelism.
+- **Isolation.** `cc-plugin-easel` differed between arms, which is tolerated and recorded.
+- **Not shown.** Whether engagement pays off. That needs the full run at N ≥ 3, and ideally a task large enough for SUBAGENT mode.
+
