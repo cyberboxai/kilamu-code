@@ -51,10 +51,12 @@ export function callEdges(b: ResultBuilder, lines: readonly string[], scope: Cal
   const callers = b.symbols.filter(isCallable).sort((x, y) => x.lineStart - y.lineStart || y.lineEnd - x.lineEnd);
   if (callers.length === 0) return;
   // A function/class nested in a callable is not file-level; inside its parent it shadows imports.
+  const order = new Map(b.symbols.map((x, k) => [x, k]));
   const parentOf = (s: SymbolRecord): SymbolRecord | undefined => {
     let best: SymbolRecord | undefined;
     for (const c of callers) {
-      if (c === s || !contains(c, s) || (c.lineStart === s.lineStart && c.lineEnd === s.lineEnd && b.symbols.indexOf(c) > b.symbols.indexOf(s))) continue;
+      if (c.lineStart > s.lineStart) break; // callers are sorted by start
+      if (c === s || !contains(c, s) || (c.lineStart === s.lineStart && c.lineEnd === s.lineEnd && order.get(c)! > order.get(s)!)) continue;
       if (!best || contains(best, c)) best = c;
     }
     return best;
