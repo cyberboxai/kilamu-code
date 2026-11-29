@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { POSIX_MODES, runScript } from '../helpers/launcher.ts';
 
 /**
  * Regression tests for defects reproduced by the 0.1.0 architecture, security
@@ -12,7 +13,7 @@ const BIN = resolve(import.meta.dirname, '..', '..', 'bin', 'kilamu');
 let root: string;
 
 function k(args: string[], input?: string): { code: number; out: string; err: string } {
-  const r = spawnSync(BIN, args, {
+  const r = runScript(BIN, args, {
     cwd: root, input, encoding: 'utf8', timeout: 120_000,
     env: { ...process.env, KILAMU_PROJECT_DIR: root, CLAUDE_PROJECT_DIR: root, NO_COLOR: '1' },
   });
@@ -107,7 +108,7 @@ describe('review regressions', { timeout: 240_000 }, () => {
     k(['init']);
     expect(JSON.parse(k(['config', '--json', 'get', 'execution.maxRetries']).out)).toBe(2);
     expect(Array.isArray(JSON.parse(k(['execution', '--json']).out))).toBe(true);
-    expect(statSync(join(root, '.kilamu/state/execution.db')).mode & 0o077).toBe(0);
+    if (POSIX_MODES) expect(statSync(join(root, '.kilamu/state/execution.db')).mode & 0o077).toBe(0);
   });
 
   it('doctor exits non-zero when a check fails', () => {

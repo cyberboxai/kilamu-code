@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { POSIX_MODES } from '../../helpers/launcher.ts';
 import { sha256 } from '../../../src/core/ids.ts';
 import { MemoryStore, type MemoryInput } from '../../../src/memory/store.ts';
 import { openRuntime, type Runtime } from '../../../src/runtime.ts';
@@ -199,7 +200,7 @@ describe('export / import', () => {
     expect(tech).toContain('- vr_9');
     expect(tech).toContain('`src/cache.ts:1-1`');
     expect(readFileSync(join(p.rt.paths.memoryDir, 'pattern.md'), 'utf8')).toContain('_No entries._');
-    expect(statSync(join(p.rt.paths.memoryDir, 'technical.md')).mode & 0o777).toBe(0o600);
+    if (POSIX_MODES) expect(statSync(join(p.rt.paths.memoryDir, 'technical.md')).mode & 0o777).toBe(0o600);
     expect(() => p.store.exportMarkdown('../outside')).toThrow(expect.objectContaining({ code: 'UNSAFE_PATH' }));
   });
 

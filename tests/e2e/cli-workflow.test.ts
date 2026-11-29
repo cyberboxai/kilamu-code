@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runScript } from '../helpers/launcher.ts';
 
 /**
  * End-to-end: drives the real `bin/kilamu` launcher against a throwaway git
@@ -13,7 +14,7 @@ const BIN = resolve(import.meta.dirname, '..', '..', 'bin', 'kilamu');
 let root: string;
 
 function k(args: string[], input?: string, extraEnv: Record<string, string> = { KILAMU_SESSION_ID: 's1' }): { code: number; out: string; err: string } {
-  const r = spawnSync(BIN, args, {
+  const r = runScript(BIN, args, {
     cwd: root,
     input,
     encoding: 'utf8',
@@ -67,6 +68,27 @@ describe('kilamu CLI end-to-end', { timeout: 240_000 }, () => {
     expect(r.code).toBe(0);
     expect(r.out).toBe('');
     expect(existsSync(join(root, '.kilamu'))).toBe(false);
+    // The fast path (no hook modules loaded) keeps the full runner's contract.
+    for (const event of ['pre-compact', 'task-completed', 'post-tool-use', 'session-end']) {
+      const e = k(['hook', event], JSON.stringify({ session_id: 's0', cwd: root }));
+      expect(e.code, event).toBe(0);
+      expect(e.out, event).toBe('');
+    }
+    expect(k(['hook', 'session-start'], 'not json').code).toBe(0);
+    expect(k(['hook', 'no-such-event'], '{}').code).toBe(1);
+    // An oversized payload (e.g. huge Bash output) must never surface as a hook error.
+    const huge = k(['hook', 'post-tool-use'], JSON.stringify({ tool_name: 'Bash', cwd: root, tool_response: { stdout: 'x'.repeat(5 * 1024 * 1024) } }));
+    expect(huge.code).toBe(0);
+    expect(huge.err).toBe('');
+    expect(existsSync(join(root, '.kilamu'))).toBe(false);
+  });
+
+  it('the launcher hides only ExperimentalWarning and rejects inherited-property commands', () => {
+    const v = k(['version']);
+    expect(v.code).toBe(0);
+    expect(v.err).toBe('');
+    expect(k(['constructor']).code).toBe(2);
+    expect(k(['__proto__']).code).toBe(2);
   });
 
   it('initializes, indexes and never indexes secrets', () => {

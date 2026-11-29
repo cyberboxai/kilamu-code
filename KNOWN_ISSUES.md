@@ -14,6 +14,7 @@
 - Live headless validation covered plugin load, SessionStart orientation injection, and `kilamu` on the Bash PATH. Full skill-driven orchestration by a model (the orchestrate skill end-to-end) was exercised through the CLI, not through an autonomous model run.
 
 ## Functional limitations
+- **Process start-up** is still about 0.55 s for a hook in a project without Kilamu, and about 0.86 s with it (MEASURED, ADR-018). That is Node start-up (about 170 ms) plus type-stripping initialisation (about 200 ms) plus the modules a hook needs. Only a build step could remove the type-stripping cost, which ADR-001 rules out.
 - **Heuristic parsing.** Extractors are regex and line scanners (no Tree-sitter), and every edge has confidence < 1. Call edges cover TS/JS and Python only. They resolve only local, `this`/`self`, named-import and namespace-import calls, and a local variable that shadows a function name is not detected. A regex literal containing a quote or backtick can still confuse the lexer and produce a wrong edge. Python decorator factories (`@retry(3)`) count as calls from the decorated function. `this` inside a non-arrow `function` within a method resolves to the method's class. Kotlin bases are always EXTENDS, and C# interfaces are recognised only by the `I` prefix convention. The JS lexer ignores regex literals. YAML, TOML and JSON extraction covers top-level keys and dependency lists only.
 - **ORM and schema mapping limits.**
   - **Customised naming.** TypeORM naming strategies, Rails custom inflections and Prisma `@@map` set at runtime are invisible.
@@ -36,7 +37,7 @@
     - A relation to a model in another file assumes that model's default table name. Its `@@map` is not visible, so the edge is kept at ORM confidence.
 - **Impact tracing** depends on those heuristics. SQL embedded in strings (for example in TypeScript template literals) is found only through full-text evidence at confidence 0.2.
 - **Directory ownership** requires a trailing `/` (`src/auth/`). `src/auth` without the slash does not overlap `src/auth/x.ts`.
-- **Duplicate-read tracking** (`ReadTracker`) exists as an API, but no hook feeds it yet.
+- **Duplicate-read tracking** is measurement only (opt-in, `context.trackReads`). It costs about 0.8 s per Read while enabled (MEASURED; slim entry point), so enable it for measurement sessions only. Nothing tells the model a file is unchanged yet (ADR-017). A repeat after compaction counts like any other repeat. The live hook payload was not observed: `offset` and `limit` are assumed from the Read tool's input schema, because the hook docs do not list them.
 - **Memory status reason.** There is no dedicated `statusReason` field. Why an item became STALE or INVALIDATED is appended to `invalidationConditions`.
 - **Context packs** rank candidates heuristically. Pack sufficiency is not measured automatically (see COST_ENGINE.md).
 - **Compression format detection** is first-match. A combined log, such as npm wrapping tsc, reports only the first format.
@@ -48,5 +49,6 @@
 - **Artifact evidence.** The `artifact` criterion passes once the task has submitted any artifact. It proves an output was recorded, not that the output is correct. Memory validation requires a VERIFIED verification run.
 
 ## Environment
-- Node ≥ 22.18 is required. Linux is tested. macOS is expected to work but is untested. Windows needs WSL.
+- Node ≥ 22.18 is required. CI runs on Linux, macOS and Windows. No live Claude Code session has been tried on Windows.
+- **Windows.** Hooks and the launcher need Git Bash, which Claude Code uses on Windows. Verification commands must be `.exe` programs or `npm`/`npx`: other `.cmd`/`.bat` tools (pnpm, yarn, `node_modules/.bin` shims) cannot run without a shell, and Kilamu never uses one. The owner-only modes (0600/0700) on the database, artifacts and memory files are not applied, so those files get the folder's ACLs. Keep projects under your user profile (`%USERPROFILE%`), whose ACLs are owner-only. Elsewhere (for example `C:\work`, where Authenticated Users can modify by default), restrict the data folder: `icacls .kilamu /inheritance:r /grant:r %USERNAME%:(OI)(CI)F`. Commands are resolved to an `.exe`/`.com` on PATH, never from the project folder. The A/B benchmark harness (`scripts/ab-bench.ts`) is POSIX-only, and its tests are excluded on Windows.
 - On rotational disks under load, first-time indexing of thousands of files is dominated by fsync (about 17 s for 2,000 files in one measurement).
