@@ -123,7 +123,8 @@ export function extract(rel: string, text: string): ExtractResult {
           const col = columnOf.get(name) ?? name.toLowerCase();
           const refField = to[k];
           const ref = refField ? `column:${target}.${targetCols?.get(refField) ?? refField.toLowerCase()}` : `table:${target}`;
-          b.edge(`column:${table}.${col}`, 'REFERENCES', ref, line, CONF.foreignKey);
+          // A target model from another file may carry its own @@map, invisible here: lower confidence.
+          b.edge(`column:${table}.${col}`, 'REFERENCES', ref, line, tableOf.has(type!) ? CONF.foreignKey : CONF.orm);
         });
         continue;
       }

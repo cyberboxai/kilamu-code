@@ -643,3 +643,30 @@ describe('ORM extractor review regressions', () => {
     expect(sym(r, 'post.status')).toMatchObject({ kind: 'column' });
   });
 });
+
+describe('ORM extractor re-review regressions', () => {
+  it('Ruby: left shifts and stray << never blank the file; lowercase heredocs; trailing-; one-liners; irregular suffixes', () => {
+    const r = ruby.extract('app/flags.rb', [
+      'class Flags', '  READ = 1<<READ_BIT', '  NOTE = "<<EOS"', '  def a', '    x = <<~sql', '      def phantom', '    sql', '  end', 'end',
+      'module E', '  class A < StandardError; end;', '  class B < StandardError; end', 'end', 'def tail', 'end', '',
+    ].join('\n'));
+    expect(r.symbols.map((x) => x.name)).toEqual(['Flags', 'Flags#a', 'E', 'E::A', 'E::B', 'tail']);
+    expect(['Woman', 'Salesperson', 'Chairman'].map(ruby.tableize)).toEqual(['women', 'salespeople', 'chairmen']);
+    expect(ruby.singularize('salespeople')).toBe('salesperson');
+  });
+  it('TypeORM: namespaced targets, camelCase join columns, legacy embedded columns', () => {
+    const r = ts.extract('src/a.entity.ts', [
+      '@Entity()', 'export class Post {',
+      "  @ManyToOne(() => Models.Team) team!: Models.Team;",
+      "  @ManyToOne(() => User) @JoinColumn({ referencedColumnName: 'user_uuid' }) author!: User;",
+      '  @Column(type => Address) address!: Address;', '}', '',
+    ].join('\n'));
+    expect(edge(r, 'column:post.teamid', 'REFERENCES', 'table:team')).toBeDefined();
+    expect(edge(r, 'column:post.authoruseruuid', 'REFERENCES', 'column:user.user_uuid')).toBeDefined();
+    expect(r.edges.some((e) => e.dst === 'table:models' || e.dst === 'column:post.address')).toBe(false);
+  });
+  it('Prisma: relations to models from other files are kept at ORM confidence', () => {
+    const r = prisma.extract('prisma/schema/post.prisma', 'model Post {\n  id Int @id\n  authorId Int\n  author User @relation(fields: [authorId], references: [id])\n}\n');
+    expect(edge(r, 'column:post.authorid', 'REFERENCES', 'column:user.id')?.confidence).toBeLessThanOrEqual(0.6);
+  });
+});

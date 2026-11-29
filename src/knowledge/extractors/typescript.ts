@@ -194,7 +194,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
 
 const COLUMN_DECORATORS = ['Column', 'PrimaryColumn', 'PrimaryGeneratedColumn', 'CreateDateColumn', 'UpdateDateColumn', 'DeleteDateColumn', 'VersionColumn', 'ObjectIdColumn'];
 /** First argument of a relation decorator: `() => User`, legacy `type => User`, or a string target `'User'`. */
-const RELATION_TARGET_RE = /^\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?['"`]?(\w+)/;
+const RELATION_TARGET_RE = /^\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?['"`]?([\w.]+)/;
 const PROPERTY_RE = new RegExp(`^(?:(?:public|private|protected|readonly|declare|override)\\s+)*(${ID})[?!]?\\s*:`);
 const NAME_OPTION_RE = /\bname\s*:\s*['"`]([^'"`]+)['"`]/;
 
@@ -280,12 +280,12 @@ function typeormEntities(b: ResultBuilder, rel: string, lines: string[], classes
       const join = decs.find((d) => d.name === 'JoinColumn');
       if (col) {
         // `@Column(() => Address)` is an embedded entity: TypeORM creates prefixed columns, not one named after the property.
-        if (col.name === 'Column' && /^\s*\(\s*\)\s*=>/.test(col.args)) continue;
+        if (col.name === 'Column' && /^\s*(?:\(\s*\w*\s*\)|\w+)\s*=>/.test(col.args)) continue;
         const named = NAME_OPTION_RE.exec(col.args);
         b.edge(src, 'READS', `column:${table}.${(named ? named[1]! : prop[1]!).toLowerCase()}`, ln, CONF.orm);
       } else if (relation && (relation.name === 'ManyToOne' || join)) {
         // The owning side holds the join column (ManyToOne always; OneToOne with @JoinColumn).
-        const targetClass = RELATION_TARGET_RE.exec(relation.args)?.[1];
+        const targetClass = RELATION_TARGET_RE.exec(relation.args)?.[1]?.split('.').pop(); // `() => Models.Team` → Team
         if (!targetClass) continue;
         // Without referencedColumnName TypeORM uses the target's primary column, assumed `id` for the default name;
         // the foreign key then points at the table, since the primary column is not known here.
@@ -293,7 +293,8 @@ function typeormEntities(b: ResultBuilder, rel: string, lines: string[], classes
         const refCol = explicitRef ?? 'id';
         const named = join ? NAME_OPTION_RE.exec(join.args) : null;
         // DefaultNamingStrategy.joinColumnName = camelCase(`${relationName}_${referencedColumnName}`).
-        const column = (named ? named[1]! : `${prop[1]!}${refCol[0]!.toUpperCase()}${refCol.slice(1)}`).toLowerCase();
+        // camelCase drops the separators; identifiers are lowercased in the graph, so `author_user_uuid` → `authoruseruuid`.
+        const column = (named ? named[1]! : `${prop[1]!}_${refCol}`.replace(/[_\W]+/g, '')).toLowerCase();
         const target = tableOf.get(targetClass) ?? typeormTable(targetClass);
         b.edge(src, 'READS', `column:${table}.${column}`, ln, CONF.orm);
         b.edge(`column:${table}.${column}`, 'REFERENCES', explicitRef ? `column:${target}.${explicitRef.toLowerCase()}` : `table:${target}`, ln, CONF.orm);

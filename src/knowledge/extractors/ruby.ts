@@ -32,7 +32,8 @@ const ADD_FK_RE = new RegExp(String.raw`^add_foreign_key\s*\(?\s*${NAME}\s*,\s*$
 const TABLE_NAME_RE = /^self\.table_name\s*=\s*["'](\w+)["']/;
 const ABSTRACT_RE = /^(?:self\.abstract_class\s*=\s*true|primary_abstract_class)\b/;
 const BELONGS_TO_RE = /^belongs_to\s+:(\w+)(.*)$/;
-const HEREDOC_RE = /<<[~-]?(['"`]?)([A-Z_][A-Z0-9_]*)\1/g;
+/** A heredoc opener: not a left shift (`1<<BIT`, `x<<y` after an identifier, `)` or `]`). */
+const HEREDOC_RE = /(?<![\w)\]])<<[~-]?(['"`]?)([A-Za-z_]\w*)\1/g;
 const AR_BASES = new Set(['ApplicationRecord', 'ActiveRecord::Base']);
 /** `t.<x>` calls that are not columns. */
 const NOT_COLUMNS = new Set(['index', 'timestamps', 'references', 'belongs_to', 'check_constraint', 'foreign_key', 'remove', 'rename', 'change', 'change_default']);
@@ -76,8 +77,10 @@ function inflect(word: string, rules: Array<[RegExp, string]>, irregular: Map<st
   if (UNCOUNTABLE.has(lower)) return word;
   const parts = lower.split('_');
   const last = parts.pop()!;
-  const irr = irregular.get(last);
-  if (irr) return [...parts, irr].join('_');
+  // Irregulars match as a suffix, like ActiveSupport's /(m)an$/ rule: woman → women, salesperson → salespeople.
+  for (const [from, to] of irregular) {
+    if (last.endsWith(from)) return [...parts, last.slice(0, last.length - from.length) + to].join('_');
+  }
   for (const [re, rep] of rules) if (re.test(last)) return [...parts, last.replace(re, rep)].join('_');
   return lower;
 }
@@ -98,7 +101,9 @@ function stripRuby(text: string): string[] {
   const out: string[] = [];
   let inDoc = false;
   const heredocs: string[] = [];
-  for (const raw of text.split('\n')) {
+  const all = text.split('\n');
+  for (let n = 0; n < all.length; n++) {
+    const raw = all[n]!;
     if (heredocs.length) {
       if (raw.trim() === heredocs[0]) heredocs.shift();
       out.push('');
@@ -129,7 +134,10 @@ function stripRuby(text: string): string[] {
       }
     }
     const kept = raw.slice(0, cut);
-    for (const h of kept.matchAll(HEREDOC_RE)) heredocs.push(h[2]!);
+    // Only treat it as a heredoc if its terminator line exists: a stray `<<X` must never blank the rest of the file.
+    for (const h of kept.matchAll(HEREDOC_RE)) {
+      if (all.slice(n + 1).some((l) => l.trim() === h[2])) heredocs.push(h[2]!);
+    }
     out.push(kept);
   }
   return out;
@@ -150,7 +158,7 @@ interface Model {
 }
 
 /** A one-line block such as `class X < Y; end` or `def x; 1; end`. */
-const closesOnSameLine = (t: string): boolean => /(?:;|\s)end\s*$/.test(t);
+const closesOnSameLine = (t: string): boolean => /(?:;|\s)end\s*;?\s*$/.test(t);
 
 export function extract(rel: string, text: string): ExtractResult {
   const b = new ResultBuilder(rel);
