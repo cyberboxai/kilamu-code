@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkArmPlugins, copyFiles, engaged, hashTree, listGitVisible, parseStream, prng, shuffle, totalTokens, trialEnv } from '../../scripts/ab-lib.ts';
+import { checkArmPlugins, classifyResult, completePairs, copyFiles, engaged, hashTree, listGitVisible, parseStream, prng, shuffle, totalTokens, trialEnv } from '../../scripts/ab-lib.ts';
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -226,5 +226,31 @@ describe('trialEnv', () => {
   });
   it('removes PATH entries inside the repository only', () => {
     expect(trialEnv({ PATH: '/usr/bin:/repo/bin:/repo:/repo-other/bin::/bin' }, '/repo').PATH).toBe('/usr/bin:/repo-other/bin:/bin');
+  });
+});
+
+describe('classifyResult', () => {
+  it('scores successes and max-turns as task outcomes, everything else as infrastructure errors', () => {
+    expect(classifyResult({ type: 'result', subtype: 'success', is_error: false })).toBe('ok');
+    expect(classifyResult({ type: 'result', subtype: 'error_max_turns', is_error: true })).toBe('task-error');
+    // Observed live: usage-limited sessions end with is_error true, cost 0, 1-2 turns.
+    expect(classifyResult({ type: 'result', subtype: 'success', is_error: true, result: 'usage limit reached' })).toBe('infra-error');
+    expect(classifyResult({ type: 'result', subtype: 'error_during_execution', is_error: true })).toBe('infra-error');
+    expect(classifyResult(null)).toBe('infra-error');
+  });
+});
+
+describe('completePairs', () => {
+  const t = (task: string, run: number, arm: string, isError = false, infraError?: boolean) => ({ task, run, arm, isError, infraError });
+  it('keeps only pairs with one error-free trial per arm', () => {
+    const done = completePairs([
+      t('a', 1, 'A-plain'), t('a', 1, 'B-kilamu'),
+      t('b', 1, 'A-plain'), t('b', 1, 'B-kilamu', true),
+      t('c', 1, 'A-plain'),
+      t('d', 1, 'A-plain'), t('d', 1, 'A-plain'),
+      t('e', 2, 'B-kilamu'), t('e', 2, 'A-plain', false, true),
+      t('a', 2, 'B-kilamu'), t('a', 2, 'A-plain'),
+    ]);
+    expect([...done].sort()).toEqual(['a#1', 'a#2']);
   });
 });

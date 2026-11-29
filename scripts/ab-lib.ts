@@ -216,3 +216,34 @@ export function trialEnv(base: NodeJS.ProcessEnv, repo: string): NodeJS.ProcessE
   }
   return env;
 }
+
+export type ResultClass = 'ok' | 'task-error' | 'infra-error';
+
+/**
+ * Classify a session's `result` event. Running out of turns is a legitimate task failure; any other
+ * error (usage limit, API/network error, crash, missing result) says nothing about the arm and must
+ * stop the run instead of being scored.
+ */
+export function classifyResult(result: Record<string, unknown> | null): ResultClass {
+  if (!result) return 'infra-error';
+  if (result.is_error !== true) return 'ok';
+  return result.subtype === 'error_max_turns' ? 'task-error' : 'infra-error';
+}
+
+/**
+ * Keys (`task#run`) of pairs from an earlier run that can be kept on resume: exactly one trial per
+ * arm and no session error in either. Anything else is re-run.
+ */
+export function completePairs(trials: ReadonlyArray<{ task: string; run: number; arm: string; isError: boolean; infraError?: boolean }>): Set<string> {
+  const byKey = new Map<string, typeof trials[number][]>();
+  for (const t of trials) {
+    const k = `${t.task}#${t.run}`;
+    byKey.set(k, [...(byKey.get(k) ?? []), t]);
+  }
+  const done = new Set<string>();
+  for (const [k, ts] of byKey) {
+    const arms = new Set(ts.map((t) => t.arm));
+    if (ts.length === 2 && arms.size === 2 && ts.every((t) => !t.isError && !t.infraError)) done.add(k);
+  }
+  return done;
+}

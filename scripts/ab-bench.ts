@@ -34,6 +34,10 @@
  * Usage:
  *   node --disable-warning=ExperimentalWarning scripts/ab-bench.ts [--runs 3] [--model sonnet]
  *        [--tasks a,b] [--max-turns 40] [--timeout-sec 900] [--seed N] [--isolate] [--dry-run] [--out docs/benchmarks]
+ *        [--resume docs/benchmarks/ab-<stamp>.json]
+ *   --resume keeps the earlier run's complete, error-free pairs and re-runs the rest with the same
+ *   seed, tasks, runs, model, max turns and isolation (so arm order is identical). A session error
+ *   other than running out of turns (usage limit, API error) aborts the run; resume it later.
  *   --dry-run sets up every trial and runs the acceptance check WITHOUT calling a model.
  */
 import { spawnSync } from 'node:child_process';
@@ -41,7 +45,7 @@ import { randomInt } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { checkArmPlugins, copyFiles, engaged, hashTree, listGitVisible, parseStream, prng, shuffle, totalTokens, trialEnv } from './ab-lib.ts';
+import { checkArmPlugins, classifyResult, completePairs, copyFiles, engaged, hashTree, listGitVisible, parseStream, prng, shuffle, totalTokens, trialEnv } from './ab-lib.ts';
 
 const REPO = resolve(import.meta.dirname, '..');
 const FIXTURES = join(REPO, 'tests', 'fixtures', 'ab');
@@ -60,6 +64,7 @@ function stagePlugin(): string {
 
 interface Options {
   runs: number; model: string; tasks: string[]; maxTurns: number; timeoutSec: number; seed: number; isolate: boolean; dryRun: boolean; out: string;
+  resume: string | null;
 }
 
 function parseOptions(argv: string[]): Options {
@@ -85,6 +90,7 @@ function parseOptions(argv: string[]): Options {
     isolate: argv.includes('--isolate'),
     dryRun: argv.includes('--dry-run'),
     out: resolve(REPO, get('out') ?? 'docs/benchmarks'),
+    resume: get('resume') ? resolve(REPO, get('resume')!) : null,
   };
 }
 
@@ -92,6 +98,8 @@ type Arm = 'A-plain' | 'B-kilamu';
 
 interface Trial {
   task: string; arm: Arm; run: number; verified: boolean; testsTampered: boolean; isError: boolean;
+  /** Session error unrelated to the task (usage limit, API error, no result): excluded from results. */
+  infraError?: boolean; resultSubtype?: string | null; errorText?: string;
   costUsd: number | null; inputTokens: number | null; outputTokens: number | null; cacheReadTokens: number | null;
   cacheWriteTokens: number | null; totalTokens: number | null; turns: number | null; durationMs: number | null;
   tokenSource: 'modelUsage' | 'usage' | null; subagents: number | null; permissionDenials: number | null;
@@ -183,7 +191,9 @@ function fmt(v: number | null, digits = 0): string {
   return v === null ? 'n/a' : v.toFixed(digits);
 }
 
-function report(trials: Trial[], o: Options, startedAt: string): string {
+function report(all: Trial[], o: Options, startedAt: string): string {
+  const excluded = all.filter((t) => t.infraError).length;
+  const trials = all.filter((t) => !t.infraError);
   const lines = [
     `# A/B benchmark: plain Claude Code vs Claude Code + Kilamu Code`,
     '',
@@ -243,18 +253,30 @@ function report(trials: Trial[], o: Options, startedAt: string): string {
     `- Token totals come from \`modelUsage\` (all models, including subagents) when present, else from \`usage\` (main loop only): ${[...new Set(trials.map((t) => t.tokenSource ?? 'none'))].join(', ')}.`,
     '- Arm B uses the plugin as installed (natural-language prompt, no explicit skill invocation): whether Kilamu engages is part of what is measured.',
   );
-  const notes = trials.filter((t) => t.note).map((t) => `- ${t.task}/${t.arm}#${t.run}: ${t.note}`);
+  if (excluded) lines.push(`- ${excluded} trial(s) with a session error unrelated to the task (e.g. usage limit) are excluded from every figure above.`);
+  const notes = all.filter((t) => t.note).map((t) => `- ${t.task}/${t.arm}#${t.run}: ${t.note}`);
   if (notes.length) lines.push('', '## Trial notes', ...notes);
   return lines.join('\n');
 }
 
+interface Prior { options: Options; startedAt: string; trials: Trial[] }
+
 async function main(): Promise<void> {
   const o = parseOptions(process.argv.slice(2));
-  const startedAt = new Date().toISOString();
+  let prior: Prior | null = null;
+  if (o.resume) {
+    prior = JSON.parse(readFileSync(o.resume, 'utf8')) as Prior;
+    // The arm order is a function of (seed, runs, tasks): reuse the earlier run's settings exactly.
+    Object.assign(o, { seed: prior.options.seed, runs: prior.options.runs, tasks: prior.options.tasks, model: prior.options.model,
+      maxTurns: prior.options.maxTurns, isolate: prior.options.isolate });
+  }
+  const startedAt = prior?.startedAt ?? new Date().toISOString();
   // Isolated Kilamu user config (trust records) for arm B trial projects.
   const cfg = mkdtempSync(join(tmpdir(), 'kilamu-ab-cfg-'));
   const env: NodeJS.ProcessEnv = { ...trialEnv(process.env, REPO), KILAMU_CONFIG_HOME: cfg, NO_COLOR: '1' };
-  const trials: Trial[] = [];
+  const done = prior ? completePairs(prior.trials) : new Set<string>();
+  const trials: Trial[] = prior ? prior.trials.filter((t) => done.has(`${t.task}#${t.run}`)) : [];
+  if (prior) console.log(`resuming ${o.resume}: keeping ${done.size} complete pair(s), seed ${o.seed}`);
   const rand = prng(o.seed);
   const plugin = stagePlugin();
   let aborted: string | null = null;
@@ -264,6 +286,7 @@ async function main(): Promise<void> {
       for (const task of o.tasks) {
         // Shuffled per (run, task) from the recorded seed to spread order, time-of-day and cache effects.
         const arms = shuffle<Arm>(['A-plain', 'B-kilamu'], rand);
+        if (done.has(`${task}#${run}`)) continue; // kept from the resumed run; the shuffle above is still drawn
         for (const arm of arms) {
           const { dir, testHash } = setupTrial(task, arm, plugin, env);
           try {
@@ -279,6 +302,9 @@ async function main(): Promise<void> {
             const sub = (json?.subagent_stats ?? {}) as Record<string, unknown>;
             const t: Trial = {
               task, arm, run, verified: acc.verified && !leak, testsTampered: acc.tampered, isError: json?.is_error === true,
+              infraError: !o.dryRun && classifyResult(json) === 'infra-error',
+              resultSubtype: typeof json?.subtype === 'string' ? json.subtype : null,
+              errorText: json?.is_error === true && typeof json.result === 'string' ? json.result.slice(0, 200) : '',
               costUsd: num(json?.total_cost_usd), inputTokens: inT, outputTokens: outT, cacheReadTokens: cr, cacheWriteTokens: cw,
               totalTokens: tok.tokens, tokenSource: tok.source, turns: num(json?.num_turns), durationMs: num(json?.duration_ms),
               subagents: num(sub.spawned), permissionDenials: Array.isArray(json?.permission_denials) ? (json!.permission_denials as unknown[]).length : null,
@@ -291,6 +317,9 @@ async function main(): Promise<void> {
               note: [note, acc.tampered ? 'tests modified' : ''].filter(Boolean).join('; '),
             };
             trials.push(t);
+            if (t.infraError) {
+              throw new Error(`session error unrelated to the task in ${task} ${arm} run ${run} (${t.resultSubtype ?? 'no result'}): ${t.errorText || t.note}. Resume later with --resume <this run's .json>`);
+            }
             console.log(`${task} ${arm} #${run}: verified=${t.verified} cost=${fmt(t.costUsd, 4)} tokens=${fmt(t.totalTokens)} turns=${fmt(t.turns)} kilamu=${fmt(t.kilamuCliCalls)}/${t.kilamuSkills.length} sub=${fmt(t.subagentCalls)} ${t.note}`);
           } finally {
             rmSync(dir, { recursive: true, force: true });
@@ -325,8 +354,8 @@ async function main(): Promise<void> {
     return;
   }
   mkdirSync(o.out, { recursive: true });
-  const stamp = startedAt.slice(0, 19).replace(/[:T]/g, '-');
-  writeFileSync(join(o.out, `ab-${stamp}.json`), `${JSON.stringify({ options: { ...o, out: relative(REPO, o.out) || '.' }, startedAt, aborted, trials }, null, 2)}\n`);
+  const stamp = (prior ? new Date().toISOString() : startedAt).slice(0, 19).replace(/[:T]/g, '-');
+  writeFileSync(join(o.out, `ab-${stamp}.json`), `${JSON.stringify({ options: { ...o, out: relative(REPO, o.out) || '.', resume: o.resume ? relative(REPO, o.resume) : null }, startedAt, resumedAt: prior ? new Date().toISOString() : undefined, aborted, trials }, null, 2)}\n`);
   writeFileSync(join(o.out, `ab-${stamp}.md`), `${md}\n`);
   console.log(`\n${md}\n\nWrote ${join(o.out, `ab-${stamp}.{json,md}`)}`);
   if (aborted) process.exitCode = 1;
