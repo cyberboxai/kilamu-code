@@ -7,7 +7,7 @@ import { posix } from 'node:path';
 export type Language =
   | 'typescript' | 'tsx' | 'javascript' | 'jsx'
   | 'python' | 'go' | 'rust' | 'java' | 'kotlin' | 'c' | 'cpp' | 'csharp' | 'ruby' | 'php'
-  | 'sql' | 'markdown' | 'rst' | 'text'
+  | 'sql' | 'prisma' | 'markdown' | 'rst' | 'text'
   | 'json' | 'yaml' | 'toml' | 'dockerfile' | 'terraform'
   | 'pdf' | 'other';
 
@@ -27,6 +27,7 @@ const BY_EXTENSION: Record<string, Language> = {
   '.rb': 'ruby',
   '.php': 'php',
   '.sql': 'sql',
+  '.prisma': 'prisma',
   '.md': 'markdown', '.mdx': 'markdown', '.markdown': 'markdown',
   '.rst': 'rst',
   '.txt': 'text',

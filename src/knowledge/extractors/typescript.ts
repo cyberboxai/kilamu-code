@@ -8,9 +8,12 @@ import {
  * TypeScript / JavaScript (ts, tsx, js, jsx, mjs, cjs) regex extractor.
  * Best effort: declarations are matched per line after blanking comments;
  * method detection relies on brace depth and may miss unusual formatting.
+ * TypeORM entities (`@Entity` classes) are mapped to table/column nodes at ORM
+ * confidence, following TypeORM's DefaultNamingStrategy (table = snake_case class
+ * name, column = property name, join column = `<relation>Id`) unless names are given.
  */
 export const PARSER_NAME = 'ts-js-regex';
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
 
 const ID = '[A-Za-z_$][\\w$]*';
 const FUNC_RE = new RegExp(`^(export\\s+)?(default\\s+)?(?:declare\\s+)?(?:async\\s+)?function\\s*\\*?\\s*(${ID})`);
@@ -178,6 +181,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     const t = typeTarget(h.base, rel, local, importedFrom);
     b.edge(symbolRef(rel, h.name), h.rel, t.ref, h.line, t.confidence);
   }
+  if (code.includes('@Entity')) typeormEntities(b, rel, lines, classes);
   for (const r of code.matchAll(ROUTE_RE)) {
     const method = r[2]!.toUpperCase();
     const name = `${method} ${r[4]!}`;
@@ -186,4 +190,139 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     b.edge(fileRef(rel), 'DEFINES', `endpoint:${name}`, ln, CONF.endpoint);
   }
   return b.result();
+}
+
+const COLUMN_DECORATORS = ['Column', 'PrimaryColumn', 'PrimaryGeneratedColumn', 'CreateDateColumn', 'UpdateDateColumn', 'DeleteDateColumn', 'VersionColumn', 'ObjectIdColumn'];
+/** First argument of a relation decorator: `() => User`, legacy `type => User`, or a string target `'User'`. */
+const RELATION_TARGET_RE = /^\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?['"`]?([\w.]+)/;
+const PROPERTY_RE = new RegExp(`^(?:(?:public|private|protected|readonly|declare|override)\\s+)*(${ID})[?!]?\\s*:`);
+const NAME_OPTION_RE = /\bname\s*:\s*['"`]([^'"`]+)['"`]/;
+
+/** TypeORM DefaultNamingStrategy table name: `OrderItem` → `order_item`. */
+export function typeormTable(className: string): string {
+  return className.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase();
+}
+
+/** Parenthesis balance of a line, ignoring parentheses inside quoted strings. */
+const parenBalance = (s: string): number => {
+  const bare = s.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '""');
+  return (bare.match(/\(/g)?.length ?? 0) - (bare.match(/\)/g)?.length ?? 0);
+};
+
+/** Lines with multi-line decorator arguments (`@Column({` … `})`) joined into one logical line. */
+function logicalDecoratorLines(lines: string[]): Array<{ text: string; line: number }> {
+  const out: Array<{ text: string; line: number }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    let text = lines[i]!.trim();
+    const line = i + 1;
+    if (text.startsWith('@')) {
+      let depth = parenBalance(text);
+      while (depth > 0 && i + 1 < lines.length) {
+        const next = lines[++i]!.trim();
+        text += ` ${next}`;
+        depth += parenBalance(next);
+      }
+    }
+    out.push({ text, line });
+  }
+  return out;
+}
+
+/** Split leading decorators off a logical line: `[{name, args}], rest`. Arguments are balanced (`default: () => 'now()'`). */
+function splitDecorators(line: string): { decorators: Array<{ name: string; args: string }>; rest: string } {
+  const decorators: Array<{ name: string; args: string }> = [];
+  let rest = line;
+  while (rest.startsWith('@')) {
+    const end = decoratorEnd(rest);
+    const text = rest.slice(0, end);
+    const m = /^@([\w.]+)\s*(?:\(([\s\S]*)\))?$/.exec(text);
+    decorators.push({ name: m?.[1] ?? '', args: m?.[2] ?? '' });
+    rest = rest.slice(end).trim();
+  }
+  return { decorators, rest };
+}
+
+/** Map `@Entity` classes to table/column/foreign-key edges (ORM confidence: naming strategies can be customised). */
+function typeormEntities(b: ResultBuilder, rel: string, lines: string[], classes: ClassScope[]): void {
+  const logical = logicalDecoratorLines(lines);
+  // Pass 1: entity classes and their tables, so relation targets in the same file use their real table.
+  const entities: Array<{ cls: ClassScope; table: string; at: number; line: number }> = [];
+  let entityArgs: string | null = null;
+  for (let i = 0; i < logical.length; i++) {
+    const { decorators, rest } = splitDecorators(logical[i]!.text);
+    const entity = decorators.find((d) => d.name === 'Entity');
+    if (entity) entityArgs = entity.args;
+    if (entityArgs === null || !rest) continue;
+    const cm = CLASS_RE.exec(rest);
+    if (!cm) continue;
+    const explicit = /^\s*['"`]([^'"`]+)['"`]/.exec(entityArgs) ?? NAME_OPTION_RE.exec(entityArgs);
+    const cls = classes.find((c) => c.name === cm[2]);
+    if (cls) entities.push({ cls, table: (explicit ? explicit[1]! : typeormTable(cm[2]!)).toLowerCase(), at: i, line: logical[i]!.line });
+    entityArgs = null;
+  }
+  const tableOf = new Map(entities.map((e) => [e.cls.name, e.table]));
+
+  for (const { cls, table, at, line: classLine } of entities) {
+    const src = symbolRef(rel, cls.name);
+    b.edge(src, 'READS', `table:${table}`, classLine, CONF.orm);
+    let pending: Array<{ name: string; args: string }> = [];
+    for (let j = at + 1; j < logical.length && logical[j]!.line < cls.endLine; j++) {
+      const { decorators, rest } = splitDecorators(logical[j]!.text);
+      pending.push(...decorators);
+      if (!rest) continue;
+      const prop = PROPERTY_RE.exec(rest);
+      const decs = pending;
+      pending = [];
+      if (!prop || decs.length === 0) continue;
+      const ln = logical[j]!.line;
+      const col = decs.find((d) => COLUMN_DECORATORS.includes(d.name));
+      const relation = decs.find((d) => d.name === 'ManyToOne' || d.name === 'OneToOne');
+      const join = decs.find((d) => d.name === 'JoinColumn');
+      if (col) {
+        // `@Column(() => Address)` is an embedded entity: TypeORM creates prefixed columns, not one named after the property.
+        if (col.name === 'Column' && /^\s*(?:\(\s*\w*\s*\)|\w+)\s*=>/.test(col.args)) continue;
+        const named = NAME_OPTION_RE.exec(col.args);
+        b.edge(src, 'READS', `column:${table}.${(named ? named[1]! : prop[1]!).toLowerCase()}`, ln, CONF.orm);
+      } else if (relation && (relation.name === 'ManyToOne' || join)) {
+        // The owning side holds the join column (ManyToOne always; OneToOne with @JoinColumn).
+        const targetClass = RELATION_TARGET_RE.exec(relation.args)?.[1]?.split('.').pop(); // `() => Models.Team` → Team
+        if (!targetClass) continue;
+        // Without referencedColumnName TypeORM uses the target's primary column, assumed `id` for the default name;
+        // the foreign key then points at the table, since the primary column is not known here.
+        const explicitRef = /referencedColumnName\s*:\s*['"`](\w+)['"`]/.exec(join?.args ?? '')?.[1];
+        const refCol = explicitRef ?? 'id';
+        const named = join ? NAME_OPTION_RE.exec(join.args) : null;
+        // DefaultNamingStrategy.joinColumnName = camelCase(`${relationName}_${referencedColumnName}`).
+        // camelCase drops the separators; identifiers are lowercased in the graph, so `author_user_uuid` → `authoruseruuid`.
+        const column = (named ? named[1]! : `${prop[1]!}_${refCol}`.replace(/[_\W]+/g, '')).toLowerCase();
+        const target = tableOf.get(targetClass) ?? typeormTable(targetClass);
+        b.edge(src, 'READS', `column:${table}.${column}`, ln, CONF.orm);
+        b.edge(`column:${table}.${column}`, 'REFERENCES', explicitRef ? `column:${target}.${explicitRef.toLowerCase()}` : `table:${target}`, ln, CONF.orm);
+      }
+    }
+  }
+}
+
+/** Index just past a leading `@Name(...)` / `@Name` decorator, balancing parentheses outside strings. */
+function decoratorEnd(line: string): number {
+  const m = /^@[\w.]+/.exec(line);
+  let i = m ? m[0].length : 1;
+  while (line[i] === ' ') i++;
+  if (line[i] !== '(') return m ? m[0].length : line.length;
+  let depth = 0;
+  let quote: string | null = null;
+  for (; i < line.length; i++) {
+    const ch = line[i]!;
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')' && --depth === 0) {
+      return i + 1;
+    }
+  }
+  return line.length;
 }

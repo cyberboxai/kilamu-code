@@ -16,6 +16,13 @@
 ## Functional limitations
 - **Process start-up** is still about 0.55 s for a hook in a project without Kilamu, and about 0.86 s with it (MEASURED, ADR-018). That is Node start-up (about 170 ms) plus type-stripping initialisation (about 200 ms) plus the modules a hook needs. Only a build step could remove the type-stripping cost, which ADR-001 rules out.
 - **Heuristic parsing.** Extractors are regex and line scanners (no Tree-sitter), and every edge has confidence < 1. Call edges are not extracted. Kotlin bases are always EXTENDS, and C# interfaces are recognised only by the `I` prefix convention. The JS lexer ignores regex literals. YAML, TOML and JSON extraction covers top-level keys and dependency lists only.
+- **ORM and schema mapping limits.**
+  - **Customised naming.** TypeORM naming strategies, Rails custom inflections and Prisma `@@map` set at runtime are invisible.
+  - **TypeORM embedded entities.** `@Column(() => Address)` produces no columns; TypeORM creates prefixed ones.
+  - **Dropped columns persist.** A column dropped by a Rails migration stays in the column set used for linking: migrations are read additively, and only `db/schema.rb` reflects the current schema.
+  - **Prisma multi-file schemas.**
+    - A field typed with an enum from another file is treated as a relation and not recorded as a column.
+    - A relation to a model in another file assumes that model's default table name. Its `@@map` is not visible, so the edge is kept at ORM confidence.
 - **Impact tracing** depends on those heuristics. SQL embedded in strings (for example in TypeScript template literals) is found only through full-text evidence at confidence 0.2.
 - **Directory ownership** requires a trailing `/` (`src/auth/`). `src/auth` without the slash does not overlap `src/auth/x.ts`.
 - **Duplicate-read tracking** (`ReadTracker`) exists as an API, but no hook feeds it yet.
