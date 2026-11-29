@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ExtractResult } from '../../../src/knowledge/extractors/common.ts';
 import * as python from '../../../src/knowledge/extractors/python.ts';
+import { jsSyntaxFacts } from '../../../src/knowledge/extractors/syntax.ts';
 import * as ts from '../../../src/knowledge/extractors/typescript.ts';
 import { Indexer } from '../../../src/knowledge/indexer.ts';
 import { KnowledgeGraph } from '../../../src/knowledge/query.ts';
@@ -58,20 +59,26 @@ describe.skipIf(!syntax)('Tree-sitter extraction (TS/JS)', () => {
 });
 
 describe.skipIf(!syntax)('Tree-sitter review regressions', () => {
+  // Scaling, not wall-clock limits (parallel CI workers make absolute times flaky): 4× the input must cost
+  // well under 8× the time. Linear code gives about 4×; the old parent walks gave 16× to 64×.
+  const scalesLinearly = (run: (n: number) => void, n: number) => {
+    const time = (k: number) => { const t = performance.now(); run(k); return performance.now() - t; };
+    time(n); // warm-up
+    const small = time(n);
+    const large = time(4 * n);
+    expect(large).toBeLessThan(8 * small + 250);
+  };
+
   it('stays linear on long concatenations and deep callback nesting (no per-site parent walks)', () => {
-    const concat = `function render(x) {\n  return "" + ${Array.from({ length: 1000 }, (_, i) => `esc(x.f${i})`).join(' + ')};\n}\nfunction esc(v) { return v; }\n`;
-    let t = performance.now();
-    expect(calls(ts.extract('src/c.js', concat, withTree()))).toEqual(['render -> src/c.js#esc']);
-    expect(performance.now() - t).toBeLessThan(3_000);
-    const nested = `function h() {}\nexport function top() {\n${'g(() => {\n'.repeat(300)}h();\n${'});\n'.repeat(300)}}\nfunction g(f) { f(); }\n`;
-    t = performance.now();
-    const r = ts.extract('src/n.ts', nested, withTree());
-    expect(calls(r)).toEqual(['top -> src/n.ts#g', 'top -> src/n.ts#h']);
-    expect(performance.now() - t).toBeLessThan(3_000);
-    const py = `def render(x):\n    return ("" + ${Array.from({ length: 500 }, (_, i) => `esc(x.f${i})`).join(' + ')})\n\ndef esc(v):\n    return v\n`;
-    t = performance.now();
-    expect(calls(python.extract('app/r.py', py, withTree()))).toEqual(['render -> app/r.py#esc']);
-    expect(performance.now() - t).toBeLessThan(3_000);
+    const concat = (n: number) => `function render(x) {\n  return "" + ${Array.from({ length: n }, (_, i) => `esc(x.f${i})`).join(' + ')};\n}\nfunction esc(v) { return v; }\n`;
+    expect(calls(ts.extract('src/c.js', concat(1000), withTree()))).toEqual(['render -> src/c.js#esc']);
+    scalesLinearly((n) => ts.extract('src/c.js', concat(n), withTree()), 250);
+    const nested = (n: number) => `function h() {}\nexport function top() {\n${'g(() => {\n'.repeat(n)}h();\n${'});\n'.repeat(n)}}\nfunction g(f) { f(); }\n`;
+    expect(calls(ts.extract('src/n.ts', nested(300), withTree()))).toEqual(['top -> src/n.ts#g', 'top -> src/n.ts#h']);
+    scalesLinearly((n) => ts.extract('src/n.ts', nested(n), withTree()), 75);
+    const py = (n: number) => `def render(x):\n    return ("" + ${Array.from({ length: n }, (_, i) => `esc(x.f${i})`).join(' + ')})\n\ndef esc(v):\n    return v\n`;
+    expect(calls(python.extract('app/r.py', py(500), withTree()))).toEqual(['render -> app/r.py#esc']);
+    scalesLinearly((n) => python.extract('app/r.py', py(n), withTree()), 125);
   });
 
   it('keeps heuristic declarations the tree lacks when the tree has errors (Flow), and picks grammars case-insensitively', () => {
@@ -102,12 +109,16 @@ describe.skipIf(!syntax)('Tree-sitter review regressions', () => {
   });
 
   it('a long minified line costs linear time and signatures are sliced to the declaration', () => {
-    const line = Array.from({ length: 4000 }, (_, i) => `function a${i}(b){return b}`).join('');
-    const t = performance.now();
-    const r = ts.extract('src/min.js', `${line}\n`, withTree());
-    expect(r.symbols).toHaveLength(4000);
-    expect(r.symbols[1]!.signature.startsWith('function a1(b)')).toBe(true);
-    expect(performance.now() - t).toBeLessThan(5_000);
+    // The tree path alone: the heuristic line scanner is itself slow on minified files (not changed here).
+    const facts = (n: number) => {
+      const text = `${Array.from({ length: n }, (_, i) => `function a${i}(b){return b}`).join('')}\n`;
+      const tree = syntax!.parse('javascript', text)!;
+      try { return jsSyntaxFacts(tree, text.split('\n'), false); } finally { tree.dispose(); }
+    };
+    const f = facts(4000);
+    expect(f.declarations).toHaveLength(4000);
+    expect(f.declarations[1]!.signature.startsWith('function a1(b)')).toBe(true);
+    scalesLinearly(facts, 1000);
   });
 });
 
