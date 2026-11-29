@@ -8,14 +8,17 @@ import { CONF, ResultBuilder, fileRef, symbolRef, type ExtractResult } from './c
  *  - `@relation(fields: [a], references: [b])` → `column:t.a REFERENCES column:target.b`;
  *  - model-typed list fields (`Post[]`) and back-relations (model-typed fields without `fields:`) are
  *    not columns; scalar lists (`String[]`, a PostgreSQL array) are;
- *  - `enum X { … }` is recorded as a type.
+ *  - `enum X { … }` is recorded as a type;
+ *  - multi-file schemas (`prisma/schema/*.prisma`): a field whose type is neither a Prisma scalar nor an
+ *    enum/type of this file is treated as a relation to a model defined elsewhere (never as a column).
  * Identifiers are lowercased, matching the SQL extractor's namespace.
  */
 export const PARSER_NAME = 'prisma-regex';
 export const PARSER_VERSION = 1;
 
 const BLOCK_RE = /^(model|enum|type|view)\s+(\w+)\s*\{/;
-const FIELD_RE = /^(\w+)\s+(\w+)(\[\])?(\?)?(?:\s+(.*))?$/;
+const FIELD_RE = /^(\w+)\s+(\w+)(?:\("[^"]*"\))?(\[\])?(\?)?(?:\s+(.*))?$/;
+const SCALARS = new Set(['String', 'Boolean', 'Int', 'BigInt', 'Float', 'Decimal', 'DateTime', 'Json', 'Bytes', 'Unsupported']);
 const MAP_RE = /@map\(\s*(?:name\s*:\s*)?"([^"]+)"/;
 const TABLE_MAP_RE = /^@@map\(\s*(?:name\s*:\s*)?"([^"]+)"/;
 const RELATION_RE = /@relation\(([^)]*)\)/;
@@ -72,13 +75,25 @@ export function extract(rel: string, text: string): ExtractResult {
   const b = new ResultBuilder(rel);
   const all = blocks(text);
   const models = all.filter((x) => x.kind === 'model' || x.kind === 'view');
+  const localTypes = new Set(all.filter((x) => x.kind === 'enum' || x.kind === 'type').map((x) => x.name));
   // Table of every model in this file (a relation's target may be declared later).
   const tableOf = new Map<string, string>();
   for (const m of models) {
     const mapped = m.lines.map((l) => TABLE_MAP_RE.exec(l.text)).find(Boolean);
     tableOf.set(m.name, (mapped ? mapped[1]! : m.name).toLowerCase());
   }
-  const isModel = (type: string): boolean => tableOf.has(type);
+  const isRelation = (type: string, attrs: string): boolean =>
+    tableOf.has(type) || /@relation\b/.test(attrs) || (!SCALARS.has(type) && !localTypes.has(type));
+  // Field name → column name per model, so `fields: [...]` and `references: [...]` (field names) resolve to columns.
+  const columnsOf = new Map<string, Map<string, string>>();
+  for (const m of models) {
+    const cols = new Map<string, string>();
+    for (const { text: t } of m.lines) {
+      const f = t.startsWith('@@') ? null : FIELD_RE.exec(t);
+      if (f && !isRelation(f[2]!, f[5] ?? '')) cols.set(f[1]!, (MAP_RE.exec(f[5] ?? '')?.[1] ?? f[1]!).toLowerCase());
+    }
+    columnsOf.set(m.name, cols);
+  }
 
   for (const blk of all) {
     if (blk.kind === 'enum' || blk.kind === 'type') {
@@ -86,37 +101,34 @@ export function extract(rel: string, text: string): ExtractResult {
       continue;
     }
     const table = tableOf.get(blk.name)!;
+    const columnOf = columnsOf.get(blk.name)!;
     b.symbol(blk.name, 'class', blk.start, blk.end, `${blk.kind} ${blk.name}`, true);
     b.symbol(table, 'table', blk.start, blk.end, `${blk.kind} ${blk.name} → ${table}`, true);
     b.edge(fileRef(rel), 'DEFINES', `table:${table}`, blk.start, CONF.schema);
     b.edge(symbolRef(rel, blk.name), 'READS', `table:${table}`, blk.start, CONF.schema);
 
-    // Field name → column name, so relation `fields: [...]` (which use field names) resolve to columns.
-    const columnOf = new Map<string, string>();
-    for (const { text: t } of blk.lines) {
-      const f = t.startsWith('@@') ? null : FIELD_RE.exec(t);
-      if (f && !isModel(f[2]!)) columnOf.set(f[1]!, (MAP_RE.exec(f[5] ?? '')?.[1] ?? f[1]!).toLowerCase());
-    }
     for (const { text: t, line } of blk.lines) {
       if (t.startsWith('@@')) continue;
       const f = FIELD_RE.exec(t);
       if (!f) continue;
-      const [, field, type, isList, , attrs = ''] = f;
-      if (isModel(type!)) {
+      const [, field, type, isList, optional, attrs = ''] = f;
+      if (isRelation(type!, attrs)) {
         if (isList) continue;
         const relation = RELATION_RE.exec(attrs)?.[1] ?? '';
         const from = list(/fields\s*:\s*\[([^\]]*)\]/.exec(relation)?.[1]);
         const to = list(/references\s*:\s*\[([^\]]*)\]/.exec(relation)?.[1]);
-        const target = tableOf.get(type!)!;
+        const target = tableOf.get(type!) ?? type!.toLowerCase();
+        const targetCols = columnsOf.get(type!);
         from.forEach((name, k) => {
           const col = columnOf.get(name) ?? name.toLowerCase();
-          const ref = to[k] ? `column:${target}.${to[k]!.toLowerCase()}` : `table:${target}`;
+          const refField = to[k];
+          const ref = refField ? `column:${target}.${targetCols?.get(refField) ?? refField.toLowerCase()}` : `table:${target}`;
           b.edge(`column:${table}.${col}`, 'REFERENCES', ref, line, CONF.foreignKey);
         });
         continue;
       }
       const col = columnOf.get(field!)!;
-      b.symbol(`${table}.${col}`, 'column', line, line, `${table}.${col} ${type}${isList ?? ''}${f[4] ?? ''} ${attrs}`.trim(), true);
+      b.symbol(`${table}.${col}`, 'column', line, line, `${table}.${col} ${type}${isList ?? ''}${optional ?? ''} ${attrs}`.trim(), true);
       b.edge(`table:${table}`, 'DEFINES', `column:${table}.${col}`, line, CONF.schema);
       b.edge(symbolRef(rel, blk.name), 'READS', `column:${table}.${col}`, line, CONF.schema);
     }

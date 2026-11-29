@@ -558,3 +558,88 @@ export class OrderItem {
     expect(plain.edges.some((e) => e.rel === 'READS')).toBe(false);
   });
 });
+
+describe('ORM extractor review regressions', () => {
+  it('singularises and pluralises like ActiveSupport (incl. -ses words, irregulars, uncountables)', () => {
+    expect(['courses', 'responses', 'horses', 'cases', 'purchases', 'licenses', 'statuses', 'addresses', 'people', 'children', 'categories', 'boxes', 'analyses', 'news', 'databases', 'quizzes'].map(ruby.singularize))
+      .toEqual(['course', 'response', 'horse', 'case', 'purchase', 'license', 'status', 'address', 'person', 'child', 'category', 'box', 'analysis', 'news', 'database', 'quiz']);
+    expect(['Person', 'Child', 'Analysis', 'Information', 'News', 'Quiz', 'Status', 'Mouse', 'LineItem'].map(ruby.tableize))
+      .toEqual(['people', 'children', 'analyses', 'information', 'news', 'quizzes', 'statuses', 'mice', 'line_items']);
+    const fk = ruby.extract('db/schema.rb', 'ActiveRecord::Schema.define do\n  add_foreign_key "enrollments", "courses"\nend\n');
+    expect(edge(fk, 'column:enrollments.course_id', 'REFERENCES', 'column:courses.id')).toBeDefined();
+  });
+
+  it('does not let one-line classes/modules or class << self corrupt later names', () => {
+    const r = ruby.extract('app/errors.rb', [
+      'module Errors', '  class NotFound < StandardError; end', '  class Invalid < StandardError; end', 'end', '',
+      'class Later', '  class << self', '    def build', '      new', '    end', '  end', '', '  def run', '  end', 'end', '',
+    ].join('\n'));
+    expect(r.symbols.map((x) => x.name)).toEqual(['Errors', 'Errors::NotFound', 'Errors::Invalid', 'Later', 'Later.build', 'Later#run']);
+    expect(sym(r, 'Errors')).toMatchObject({ lineStart: 1, lineEnd: 4 });
+  });
+
+  it('skips abstract base classes and polymorphic targets; handles foreign_key option hashes and composite keys', () => {
+    const m = ruby.extract('app/models/application_record.rb', [
+      'class ApplicationRecord < ActiveRecord::Base', '  primary_abstract_class', 'end',
+      'class Base < ApplicationRecord', '  self.abstract_class = true', 'end',
+      'class Comment < ApplicationRecord', '  belongs_to :commentable, polymorphic: true', 'end', '',
+    ].join('\n'));
+    expect(m.edges.some((e) => e.dst === 'table:application_records' || e.dst === 'table:bases')).toBe(false);
+    expect(edge(m, 'symbol:app/models/application_record.rb#Comment', 'READS', 'column:comments.commentable_id')).toBeDefined();
+    expect(m.edges.some((e) => e.rel === 'REFERENCES')).toBe(false);
+    const s = ruby.extract('db/schema.rb', [
+      'ActiveRecord::Schema.define do', '  create_table "orders" do |t|', '    t.references "account", foreign_key: { on_delete: :cascade }', '  end',
+      '  create_table "memberships", primary_key: [:user_id, :group_id] do |t|', '    t.bigint "user_id"', '  end', 'end', '',
+    ].join('\n'));
+    expect(edge(s, 'column:orders.account_id', 'REFERENCES', 'column:accounts.id')).toBeDefined();
+    expect(sym(s, 'memberships.id')).toBeUndefined();
+    expect(sym(s, 'memberships.user_id')).toBeDefined();
+  });
+
+  it('records remove/rename/change_column in migrations, recognises Rails 8 multi-db paths, ignores heredoc bodies', () => {
+    const mig = ruby.extract('db/queue_migrate/20261101_cleanup.rb', [
+      'class Cleanup < ActiveRecord::Migration[8.0]', '  def change', '    remove_column :users, :legacy_flag, :boolean',
+      '    rename_column :users, :nick, :handle', '    execute <<~SQL', '      def phantom', '    SQL', '  end', 'end', '',
+    ].join('\n'));
+    const f = 'file:db/queue_migrate/20261101_cleanup.rb';
+    expect(edge(mig, f, 'MIGRATES_TO', 'column:users.legacy_flag')).toBeDefined();
+    expect(edge(mig, f, 'MIGRATES_TO', 'column:users.nick')).toBeDefined();
+    expect(sym(mig, 'users.handle')).toMatchObject({ kind: 'column' });
+    expect(mig.symbols.some((x) => x.name.includes('phantom'))).toBe(false);
+    const q = ruby.extract('db/queue_schema.rb', 'ActiveRecord::Schema.define do\n  create_table "jobs" do |t|\n    t.string "queue_name"\n  end\nend\n');
+    expect(sym(q, 'jobs.queue_name')).toMatchObject({ kind: 'column' });
+  });
+
+  it('TypeORM: legacy `type =>` and string targets, balanced column args, join column from referencedColumnName, same-file entity tables', () => {
+    const r = ts.extract('src/post.entity.ts', [
+      "@Entity('blog_posts')", 'export class Post {',
+      "  @Column({ type: 'timestamp', default: () => 'now()', name: 'updated_on' })", '  updatedAt!: Date;',
+      '  @ManyToOne(type => User)', '  author!: User;',
+      "  @ManyToOne('Team')", '  team!: Team;',
+      "  @ManyToOne(() => Org) @JoinColumn({ referencedColumnName: 'code' })", '  org!: Org;',
+      '  @Column(() => Address)', '  address!: Address;',
+      "  @ApiProperty({ example: '((' })", "  @Column()", '  title!: string;',
+      '}', '', "@Entity('organisations')", 'export class Org {', '  @PrimaryColumn() code!: string;', '}', '',
+    ].join('\n'));
+    const P = 'symbol:src/post.entity.ts#Post';
+    expect(edge(r, P, 'READS', 'column:blog_posts.updated_on')).toBeDefined();
+    expect(edge(r, 'column:blog_posts.authorid', 'REFERENCES', 'table:user')).toBeDefined();
+    expect(edge(r, 'column:blog_posts.teamid', 'REFERENCES', 'table:team')).toBeDefined();
+    expect(edge(r, 'column:blog_posts.orgcode', 'REFERENCES', 'column:organisations.code')).toBeDefined();
+    expect(edge(r, P, 'READS', 'column:blog_posts.title')).toBeDefined();
+    expect(r.edges.some((e) => e.dst === 'table:type' || e.dst === 'column:blog_posts.updated' || e.dst === 'column:blog_posts.address')).toBe(false);
+  });
+
+  it('Prisma: references resolve through the target\'s @map; cross-file model types are relations, not columns', () => {
+    const r = prisma.extract('prisma/schema/post.prisma', [
+      'model Post {', '  id       Int    @id', '  authorId Int    @map("author_id")', '  author   User   @relation(fields: [authorId], references: [id])',
+      '  editor   Editor?', '  geom     Unsupported("geometry")?', '  status   Status', '}',
+      'model User {', '  id Int @id @map("user_id")', '}',
+      'enum Status {', '  DRAFT', '}', '',
+    ].join('\n'));
+    expect(edge(r, 'column:post.author_id', 'REFERENCES', 'column:user.user_id')).toBeDefined();
+    expect(sym(r, 'post.editor')).toBeUndefined();
+    expect(sym(r, 'post.geom')).toMatchObject({ kind: 'column' });
+    expect(sym(r, 'post.status')).toMatchObject({ kind: 'column' });
+  });
+});

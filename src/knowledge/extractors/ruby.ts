@@ -2,59 +2,108 @@ import { CONF, ResultBuilder, fileRef, symbolRef, typeTarget, type ExtractResult
 
 /**
  * Ruby regex/indentation extractor.
- *  - Symbols: `class X < Y` (EXTENDS), `module X`, `def m` / `def self.m`; a block ends at the
- *    next `end` with the opener's indentation (idiomatic Ruby formatting assumed).
- *  - ActiveRecord schema (`db/schema.rb`, `db/migrate/*.rb`): `create_table`, `t.<type> "col"`,
- *    `t.references`/`t.belongs_to`, `t.timestamps`, implicit `id`, `add_column`, `add_reference`,
- *    `add_foreign_key` — emitted like SQL DDL (migrations also MIGRATES_TO).
- *  - ActiveRecord models (`< ApplicationRecord` / `< ActiveRecord::Base`): table from
- *    `self.table_name` or Rails' default pluralisation, `belongs_to` foreign keys. Model edges are
- *    low confidence: pluralisation is a heuristic and inflections can be customised.
+ *  - Symbols: `class X < Y` (EXTENDS), `module X`, `def m` / `def self.m` / methods inside
+ *    `class << self`; a block ends at the next `end` with the opener's indentation (idiomatic
+ *    Ruby formatting assumed). One-line `class X; end` and endless `def x = …` open no block.
+ *    Heredoc bodies and `=begin … =end` are ignored.
+ *  - ActiveRecord schema (`db/[<name>_]schema.rb`, `db/[<name>_]migrate/*.rb`): `create_table`,
+ *    `t.<type> "col"`, `t.references`/`t.belongs_to`, `t.timestamps`, implicit `id`, `add_column`,
+ *    `add_reference`, `add_foreign_key` — emitted like SQL DDL. Migrations also emit MIGRATES_TO,
+ *    including for `remove_column`, `rename_column` and `change_column`.
+ *  - ActiveRecord models (`< ApplicationRecord` / `< ActiveRecord::Base`, abstract classes skipped):
+ *    table from `self.table_name` or Rails' default inflection, `belongs_to` foreign keys
+ *    (polymorphic ones have no target table). Model edges are low confidence: applications can
+ *    customise inflections and table names at runtime.
  */
 export const PARSER_NAME = 'ruby-regex';
 export const PARSER_VERSION = 1;
 
 const CLASS_RE = /^class\s+([A-Z][\w:]*)(?:\s*<\s*([A-Z][\w:]*))?/;
+const SINGLETON_RE = /^class\s*<<\s*self\b/;
 const MODULE_RE = /^module\s+([A-Z][\w:]*)/;
 const DEF_RE = /^def\s+(self\.)?([\w?!=\[\]<>+\-*/%]+)/;
 const NAME = String.raw`(?::(\w+)|["'](\w+)["'])`;
 const CREATE_TABLE_RE = new RegExp(String.raw`^create_table\s*\(?\s*${NAME}(.*)$`);
 const T_COLUMN_RE = new RegExp(String.raw`^t\.(\w+)\s*\(?\s*${NAME}(.*)$`);
 const ADD_COLUMN_RE = new RegExp(String.raw`^add_column\s*\(?\s*${NAME}\s*,\s*${NAME}`);
+const TOUCH_COLUMN_RE = new RegExp(String.raw`^(remove_column|change_column|change_column_null|change_column_default|rename_column)\s*\(?\s*${NAME}\s*,\s*${NAME}(?:\s*,\s*${NAME})?`);
 const ADD_REFERENCE_RE = new RegExp(String.raw`^add_(?:reference|belongs_to)\s*\(?\s*${NAME}\s*,\s*${NAME}(.*)$`);
 const ADD_FK_RE = new RegExp(String.raw`^add_foreign_key\s*\(?\s*${NAME}\s*,\s*${NAME}(.*)$`);
 const TABLE_NAME_RE = /^self\.table_name\s*=\s*["'](\w+)["']/;
+const ABSTRACT_RE = /^(?:self\.abstract_class\s*=\s*true|primary_abstract_class)\b/;
 const BELONGS_TO_RE = /^belongs_to\s+:(\w+)(.*)$/;
+const HEREDOC_RE = /<<[~-]?(['"`]?)([A-Z_][A-Z0-9_]*)\1/g;
 const AR_BASES = new Set(['ApplicationRecord', 'ActiveRecord::Base']);
 /** `t.<x>` calls that are not columns. */
 const NOT_COLUMNS = new Set(['index', 'timestamps', 'references', 'belongs_to', 'check_constraint', 'foreign_key', 'remove', 'rename', 'change', 'change_default']);
 
-const name = (m: RegExpExecArray, at: number): string => (m[at] ?? m[at + 1]!).toLowerCase();
+/** Schema snapshots (`db/schema.rb`, Rails 8 `db/queue_schema.rb` …) and migrations (`db/migrate/`, `db/queue_migrate/` …). */
+export const RAILS_SCHEMA_RE = /(?:^|\/)db\/(?:\w+_)?schema\.rb$/;
+export const RAILS_MIGRATION_RE = /(?:^|\/)db\/(?:\w+_)?migrate\/[^/]+\.rb$/;
 
-/** Rails' default table name for a model class (`OrderItem` → `order_items`). Heuristic. */
+const name = (m: RegExpExecArray, at: number): string => (m[at] ?? m[at + 1]!).toLowerCase();
+const opt = (rest: string, key: string): string | null => {
+  const m = new RegExp(String.raw`\b${key}:\s*(?::(\w+)|["'](\w+)["'])`).exec(rest);
+  return m ? (m[1] ?? m[2]!).toLowerCase() : null;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Inflection: a port of ActiveSupport's default English rules (irregulars, uncountables and the
+// ordered regex rules; first match wins, most specific first). Applications can add their own
+// inflections, which this cannot see.
+// ---------------------------------------------------------------------------------------------
+const UNCOUNTABLE = new Set(['equipment', 'information', 'rice', 'money', 'species', 'series', 'fish', 'sheep', 'jeans', 'police', 'news']);
+const IRREGULAR: Array<[string, string]> = [['person', 'people'], ['man', 'men'], ['child', 'children'], ['sex', 'sexes'], ['move', 'moves'], ['zombie', 'zombies']];
+const PLURAL_RULES: Array<[RegExp, string]> = [
+  [/(quiz)$/, '$1zes'], [/^(oxen)$/, '$1'], [/^(ox)$/, '$1en'], [/^(m|l)ice$/, '$1ice'], [/^(m|l)ouse$/, '$1ice'],
+  [/(matr|vert|ind)(?:ix|ex)$/, '$1ices'], [/(x|ch|ss|sh)$/, '$1es'], [/([^aeiouy]|qu)y$/, '$1ies'], [/(hive)$/, '$1s'],
+  [/(?:([^f])fe|([lr])f)$/, '$1$2ves'], [/sis$/, 'ses'], [/([ti])a$/, '$1a'], [/([ti])um$/, '$1a'], [/(buffal|tomat)o$/, '$1oes'],
+  [/(bu)s$/, '$1ses'], [/(alias|status)$/, '$1es'], [/(octop|vir)i$/, '$1i'], [/(octop|vir)us$/, '$1i'], [/^(ax|test)is$/, '$1es'],
+  [/s$/, 's'], [/$/, 's'],
+];
+const SINGULAR_RULES: Array<[RegExp, string]> = [
+  [/(database)s$/, '$1'], [/(quiz)zes$/, '$1'], [/(matr)ices$/, '$1ix'], [/(vert|ind)ices$/, '$1ex'], [/^(ox)en/, '$1'],
+  [/(alias|status)(es)?$/, '$1'], [/(octop|vir)(us|i)$/, '$1us'], [/^(a)x[ie]s$/, '$1xis'], [/(cris|test)(is|es)$/, '$1is'],
+  [/(shoe)s$/, '$1'], [/(o)es$/, '$1'], [/(bus)(es)?$/, '$1'], [/^(m|l)ice$/, '$1ouse'], [/(x|ch|ss|sh)es$/, '$1'],
+  [/(m)ovies$/, '$1ovie'], [/(s)eries$/, '$1eries'], [/([^aeiouy]|qu)ies$/, '$1y'], [/([lr])ves$/, '$1f'], [/(tive)s$/, '$1'],
+  [/(hive)s$/, '$1'], [/([^f])ves$/, '$1fe'], [/(^analy)(sis|ses)$/, '$1sis'],
+  [/((a)naly|(b)a|(d)iagno|(p)arenthe|(p)rogno|(s)ynop|(t)he)(sis|ses)$/, '$1sis'], [/([ti])a$/, '$1um'], [/(n)ews$/, '$1ews'],
+  [/(ss)$/, '$1'], [/s$/, ''],
+];
+
+function inflect(word: string, rules: Array<[RegExp, string]>, irregular: Map<string, string>): string {
+  const lower = word.toLowerCase();
+  if (UNCOUNTABLE.has(lower)) return word;
+  const parts = lower.split('_');
+  const last = parts.pop()!;
+  const irr = irregular.get(last);
+  if (irr) return [...parts, irr].join('_');
+  for (const [re, rep] of rules) if (re.test(last)) return [...parts, last.replace(re, rep)].join('_');
+  return lower;
+}
+const PLURAL_IRREGULAR = new Map(IRREGULAR);
+const SINGULAR_IRREGULAR = new Map(IRREGULAR.map(([s, p]) => [p, s]));
+
+export const pluralize = (word: string): string => inflect(word, PLURAL_RULES, PLURAL_IRREGULAR);
+export const singularize = (word: string): string => inflect(word, SINGULAR_RULES, SINGULAR_IRREGULAR);
+
+/** Rails' default table name for a model class (`OrderItem` → `order_items`, `Person` → `people`). */
 export function tableize(className: string): string {
   const last = className.split('::').pop()!;
-  return pluralize(last.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase());
+  return pluralize(last.replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').replace(/([a-z\d])([A-Z])/g, '$1_$2').toLowerCase());
 }
 
-export function pluralize(word: string): string {
-  if (/[^aeiou]y$/.test(word)) return `${word.slice(0, -1)}ies`;
-  if (/(s|x|z|ch|sh)$/.test(word)) return `${word}es`;
-  return `${word}s`;
-}
-
-export function singularize(word: string): string {
-  if (word.endsWith('ies')) return `${word.slice(0, -3)}y`;
-  if (/(s|x|z|ch|sh)es$/.test(word)) return word.slice(0, -2);
-  if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
-  return word;
-}
-
-/** Blank `#` comments outside quoted strings, and `=begin … =end` blocks. */
+/** Blank `#` comments outside quoted strings, `=begin … =end` blocks and heredoc bodies. */
 function stripRuby(text: string): string[] {
   const out: string[] = [];
   let inDoc = false;
+  const heredocs: string[] = [];
   for (const raw of text.split('\n')) {
+    if (heredocs.length) {
+      if (raw.trim() === heredocs[0]) heredocs.shift();
+      out.push('');
+      continue;
+    }
     if (inDoc) {
       if (/^=end\b/.test(raw)) inDoc = false;
       out.push('');
@@ -79,28 +128,40 @@ function stripRuby(text: string): string[] {
         break;
       }
     }
-    out.push(raw.slice(0, cut));
+    const kept = raw.slice(0, cut);
+    for (const h of kept.matchAll(HEREDOC_RE)) heredocs.push(h[2]!);
+    out.push(kept);
   }
   return out;
 }
 
 interface Opener {
-  kind: 'class' | 'module' | 'def' | 'table';
+  kind: 'class' | 'module' | 'singleton' | 'def' | 'table';
   indent: number;
-  line: number;
   close: (endLine: number) => void;
 }
+
+interface Model {
+  name: string;
+  table: string;
+  line: number;
+  abstract: boolean;
+  fks: Array<{ column: string; target: string | null; line: number }>;
+}
+
+/** A one-line block such as `class X < Y; end` or `def x; 1; end`. */
+const closesOnSameLine = (t: string): boolean => /(?:;|\s)end\s*$/.test(t);
 
 export function extract(rel: string, text: string): ExtractResult {
   const b = new ResultBuilder(rel);
   const lines = stripRuby(text);
-  const migration = /(^|\/)db\/migrate\//.test(rel);
-  const schemaFile = migration || /(^|\/)db\/schema\.rb$/.test(rel);
+  const migration = RAILS_MIGRATION_RE.test(rel);
+  const schemaFile = migration || RAILS_SCHEMA_RE.test(rel);
   const stack: Opener[] = [];
   const names: string[] = [];
   const local = new Set<string>();
   const heritage: Array<{ name: string; base: string; line: number }> = [];
-  let model: { name: string; table: string; line: number; fks: Array<{ column: string; target: string; line: number }> } | null = null;
+  const models: Model[] = [];
   let currentTable: string | null = null;
 
   const column = (table: string, col: string, line: number, sig: string): void => {
@@ -110,24 +171,20 @@ export function extract(rel: string, text: string): ExtractResult {
     if (migration) b.edge(fileRef(rel), 'MIGRATES_TO', ref, line, CONF.schema);
   };
   const reference = (table: string, assoc: string, rest: string, line: number, sig: string): void => {
-    const polymorphic = /polymorphic:\s*true/.test(rest);
     column(table, `${assoc}_id`, line, sig);
-    if (polymorphic) column(table, `${assoc}_type`, line, sig);
-    const explicit = /foreign_key:\s*\{\s*to_table:\s*(?::(\w+)|["'](\w+)["'])/.exec(rest);
-    if (explicit || /foreign_key:\s*true/.test(rest)) {
-      const target = explicit ? (explicit[1] ?? explicit[2]!).toLowerCase() : pluralize(assoc);
+    if (/polymorphic:\s*true/.test(rest)) {
+      column(table, `${assoc}_type`, line, sig);
+      return; // a polymorphic reference has no single target table
+    }
+    const toTable = /foreign_key:\s*\{[^}]*\bto_table:\s*(?::(\w+)|["'](\w+)["'])/.exec(rest);
+    if (toTable || /foreign_key:\s*(?:true|\{)/.test(rest)) {
+      const target = toTable ? (toTable[1] ?? toTable[2]!).toLowerCase() : pluralize(assoc);
       b.edge(`column:${table}.${assoc}_id`, 'REFERENCES', `column:${target}.id`, line, CONF.foreignKey);
     }
   };
-  const finishModel = (): void => {
-    if (!model) return;
-    const src = symbolRef(rel, model.name);
-    b.edge(src, 'READS', `table:${model.table}`, model.line, CONF.orm);
-    for (const fk of model.fks) {
-      b.edge(src, 'READS', `column:${model.table}.${fk.column}`, fk.line, CONF.orm);
-      b.edge(`column:${model.table}.${fk.column}`, 'REFERENCES', `table:${fk.target}`, fk.line, CONF.orm);
-    }
-    model = null;
+  const currentModel = (): Model | undefined => {
+    const top = [...stack].reverse().find((o) => o.kind === 'class');
+    return top ? models.find((m) => m.name === names.join('::')) : undefined;
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -146,38 +203,50 @@ export function extract(rel: string, text: string): ExtractResult {
       }
       continue;
     }
+    if (SINGLETON_RE.test(t)) {
+      if (!closesOnSameLine(t)) stack.push({ kind: 'singleton', indent, close: () => {} });
+      continue;
+    }
     if ((m = CLASS_RE.exec(t))) {
       const qualified = [...names, m[1]!].join('::');
       b.symbol(qualified, 'class', ln, ln, t, true);
       const sym = b.symbols[b.symbols.length - 1]!;
       local.add(m[1]!);
       if (m[2]) heritage.push({ name: qualified, base: m[2], line: ln });
-      if (m[2] && AR_BASES.has(m[2])) {
-        finishModel();
-        model = { name: qualified, table: tableize(m[1]!), line: ln, fks: [] };
+      // ApplicationRecord itself is abstract by convention.
+      if (m[2] && AR_BASES.has(m[2])) models.push({ name: qualified, table: tableize(m[1]!), line: ln, abstract: m[1] === 'ApplicationRecord', fks: [] });
+      if (!closesOnSameLine(t)) {
+        names.push(m[1]!);
+        stack.push({ kind: 'class', indent, close: (e) => { sym.lineEnd = e; } });
       }
-      names.push(m[1]!);
-      stack.push({ kind: 'class', indent, line: ln, close: (e) => { sym.lineEnd = e; if (model?.name === qualified) finishModel(); } });
       continue;
     }
     if ((m = MODULE_RE.exec(t))) {
       const qualified = [...names, m[1]!].join('::');
       b.symbol(qualified, 'other', ln, ln, t, true);
       const sym = b.symbols[b.symbols.length - 1]!;
-      names.push(m[1]!);
-      stack.push({ kind: 'module', indent, line: ln, close: (e) => { sym.lineEnd = e; } });
+      if (!closesOnSameLine(t)) {
+        names.push(m[1]!);
+        stack.push({ kind: 'module', indent, close: (e) => { sym.lineEnd = e; } });
+      }
       continue;
     }
     if ((m = DEF_RE.exec(t))) {
       const owner = names.join('::');
-      const qualified = owner ? `${owner}${m[1] ? '.' : '#'}${m[2]!}` : m[2]!;
+      const singleton = Boolean(m[1]) || stack.some((o) => o.kind === 'singleton');
+      const qualified = owner ? `${owner}${singleton ? '.' : '#'}${m[2]!}` : m[2]!;
       b.symbol(qualified, owner ? 'method' : 'function', ln, ln, t, !m[2]!.startsWith('_'));
       const sym = b.symbols[b.symbols.length - 1]!;
-      // One-line `def x = expr` / `def f(a) = expr` (Ruby 3, whitespace before `=`; a setter `def x=(v)` has none)
+      // Endless `def x = expr` / `def f(a) = expr` (Ruby 3: whitespace before `=`; a setter `def x=(v)` has none)
       // and `def x; …; end` have no block of their own.
-      if (!/\bend\s*$/.test(t) && !/^def\s+(?:self\.)?[\w?!]+(?:\s+=\s|\(.*\)\s*=\s)/.test(t)) {
-        stack.push({ kind: 'def', indent, line: ln, close: (e) => { sym.lineEnd = e; } });
+      if (!closesOnSameLine(t) && !/^def\s+(?:self\.)?[\w?!]+(?:\s+=\s|\(.*\)\s*=\s)/.test(t)) {
+        stack.push({ kind: 'def', indent, close: (e) => { sym.lineEnd = e; } });
       }
+      continue;
+    }
+    const model = currentModel();
+    if (model && ABSTRACT_RE.test(t)) {
+      model.abstract = true;
       continue;
     }
     if (model && (m = TABLE_NAME_RE.exec(t))) {
@@ -186,11 +255,10 @@ export function extract(rel: string, text: string): ExtractResult {
     }
     if (model && (m = BELONGS_TO_RE.exec(t))) {
       const rest = m[2] ?? '';
-      const fk = /foreign_key:\s*(?::(\w+)|["'](\w+)["'])/.exec(rest);
       const cls = /class_name:\s*["']([\w:]+)["']/.exec(rest);
       model.fks.push({
-        column: (fk ? fk[1] ?? fk[2]! : `${m[1]!}_id`).toLowerCase(),
-        target: cls ? tableize(cls[1]!) : pluralize(m[1]!.toLowerCase()),
+        column: opt(rest, 'foreign_key') ?? `${m[1]!.toLowerCase()}_id`,
+        target: /polymorphic:\s*true/.test(rest) ? null : cls ? tableize(cls[1]!) : pluralize(m[1]!.toLowerCase()),
         line: ln,
       });
       continue;
@@ -202,14 +270,18 @@ export function extract(rel: string, text: string): ExtractResult {
       b.symbol(table, 'table', ln, ln, `create_table ${table}`, true);
       const sym = b.symbols[b.symbols.length - 1]!;
       b.edge(fileRef(rel), 'DEFINES', `table:${table}`, ln, CONF.schema);
-      if (!/\bid:\s*false/.test(rest)) column(table, (/primary_key:\s*(?::(\w+)|["'](\w+)["'])/.exec(rest)?.slice(1).find(Boolean) ?? 'id').toLowerCase(), ln, `${table}.id (implicit primary key)`);
+      // No implicit key with `id: false` or a composite `primary_key: [...]` (its columns are declared below).
+      if (!/\bid:\s*false/.test(rest) && !/primary_key:\s*\[/.test(rest)) {
+        const pk = opt(rest, 'primary_key') ?? 'id';
+        column(table, pk, ln, `${table}.${pk} (implicit primary key)`);
+      }
       if (/\bdo\s*(\|\s*\w+\s*\|)?\s*$/.test(rest)) {
         currentTable = table;
-        stack.push({ kind: 'table', indent, line: ln, close: (e) => { sym.lineEnd = e; currentTable = null; } });
+        stack.push({ kind: 'table', indent, close: (e) => { sym.lineEnd = e; currentTable = null; } });
       }
       continue;
     }
-    if (currentTable && (m = /^t\.timestamps\b/.exec(t))) {
+    if (currentTable && /^t\.timestamps\b/.test(t)) {
       column(currentTable, 'created_at', ln, t);
       column(currentTable, 'updated_at', ln, t);
       continue;
@@ -224,6 +296,12 @@ export function extract(rel: string, text: string): ExtractResult {
       column(name(m, 1), name(m, 3), ln, t);
       continue;
     }
+    if (migration && (m = TOUCH_COLUMN_RE.exec(t))) {
+      const table = name(m, 2);
+      b.edge(fileRef(rel), 'MIGRATES_TO', `column:${table}.${name(m, 4)}`, ln, CONF.schema);
+      if (m[1] === 'rename_column' && (m[6] ?? m[7])) column(table, name(m, 6), ln, t);
+      continue;
+    }
     if ((m = ADD_REFERENCE_RE.exec(t))) {
       reference(name(m, 1), name(m, 3), m[5] ?? '', ln, t);
       continue;
@@ -232,15 +310,21 @@ export function extract(rel: string, text: string): ExtractResult {
       const from = name(m, 1);
       const to = name(m, 3);
       const rest = m[5] ?? '';
-      const col = /column:\s*(?::(\w+)|["'](\w+)["'])/.exec(rest);
-      const pk = /primary_key:\s*(?::(\w+)|["'](\w+)["'])/.exec(rest);
-      const fromCol = (col ? col[1] ?? col[2]! : `${singularize(to)}_id`).toLowerCase();
-      b.edge(`column:${from}.${fromCol}`, 'REFERENCES', `column:${to}.${(pk ? pk[1] ?? pk[2]! : 'id').toLowerCase()}`, ln, CONF.foreignKey);
+      const fromCol = opt(rest, 'column') ?? `${singularize(to)}_id`;
+      b.edge(`column:${from}.${fromCol}`, 'REFERENCES', `column:${to}.${opt(rest, 'primary_key') ?? 'id'}`, ln, CONF.foreignKey);
     }
   }
   while (stack.length) stack.pop()!.close(lines.length);
-  finishModel();
 
+  for (const model of models) {
+    if (model.abstract) continue;
+    const src = symbolRef(rel, model.name);
+    b.edge(src, 'READS', `table:${model.table}`, model.line, CONF.orm);
+    for (const fk of model.fks) {
+      b.edge(src, 'READS', `column:${model.table}.${fk.column}`, fk.line, CONF.orm);
+      if (fk.target) b.edge(`column:${model.table}.${fk.column}`, 'REFERENCES', `table:${fk.target}`, fk.line, CONF.orm);
+    }
+  }
   for (const h of heritage) {
     const tt = typeTarget(h.base.split('::').pop()!, rel, local, new Map());
     b.edge(symbolRef(rel, h.name), 'EXTENDS', tt.ref, h.line, tt.confidence);

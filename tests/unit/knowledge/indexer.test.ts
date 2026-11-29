@@ -185,8 +185,8 @@ describe('cross-layer linking against non-SQL schema sources', () => {
   });
 });
 
-describe('schema sources are never linked as code', () => {
-  it('keeps db/schema.rb free of link edges, also when a later run relinks unchanged files', async () => {
+describe('linking of Rails schema sources', () => {
+  it('never links the db/schema.rb snapshot, but links migrations once every column is known', async () => {
     const { p, rt: r, indexer } = setup({
       'db/schema.rb': 'ActiveRecord::Schema.define do\n  create_table "ledgers" do |t|\n    t.string "ledger_ref"\n  end\nend\n',
       'app/use.rb': 'def post(x) = x.ledger_ref\n',
@@ -195,6 +195,6 @@ describe('schema sources are never linked as code', () => {
     p.write('db/migrate/001_add.rb', 'class Add < ActiveRecord::Migration[7.1]\n  def change\n    add_column :ledgers, :ledger_amount, :integer\n  end\nend\n');
     await indexer.index();
     const linkSources = (r.db.prepare('SELECT DISTINCT src FROM edges WHERE confidence = ? ORDER BY src').all(LINK_CONFIDENCE) as Array<{ src: string }>).map((x) => x.src);
-    expect(linkSources).toEqual(['file:app/use.rb']);
+    expect(linkSources).toEqual(['file:app/use.rb', 'file:db/migrate/001_add.rb']);
   });
 });

@@ -207,3 +207,24 @@ describe('impact across Prisma, TypeORM and Rails stacks', () => {
     expect(layers.indexOf('database')).toBeLessThan(layers.indexOf('model'));
   });
 });
+
+describe('impact of a column dropped by a Rails migration', () => {
+  it('includes the migration that removes it', async () => {
+    const p = tempProject({
+      'db/schema.rb': 'ActiveRecord::Schema.define do\n  create_table "users" do |t|\n    t.boolean "legacy_flag"\n  end\nend\n',
+      'db/migrate/002_drop_flag.rb': 'class DropFlag < ActiveRecord::Migration[7.1]\n  def change\n    remove_column :users, :legacy_flag, :boolean\n  end\nend\n',
+    });
+    const rt = memoryRuntime(p.root);
+    try {
+      await new Indexer(rt).index();
+      const entries = new KnowledgeGraph(rt.db).impact('legacy_flag').layers.flatMap((l) => l.entries);
+      expect(entries.map((e) => e.path)).toEqual(expect.arrayContaining(['db/schema.rb', 'db/migrate/002_drop_flag.rb']));
+      // Through the schema edge for remove_column, not only through an identifier match.
+      const mig = entries.find((e) => e.path === 'db/migrate/002_drop_flag.rb')!;
+      expect(mig.via.join(' ')).toContain('-MIGRATES_TO-> column:users.legacy_flag');
+    } finally {
+      rt.close();
+      p.cleanup();
+    }
+  });
+});
