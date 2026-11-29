@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -110,6 +110,13 @@ describe('buildContextPack', () => {
       { ref: '../escape.ts', reason: 'rejected: escapes project root' },
     ]));
     expect(pack.items.some((i) => i.ref.includes('.env'))).toBe(false);
+    expect(JSON.stringify(pack)).not.toContain('supersecretvalue');
+  });
+
+  it('rejects a harmless-looking name that links to a sensitive file', () => {
+    symlinkSync(join(root, '.env'), join(root, 'src/notes.md'));
+    const pack = buildContextPack(deps(), { query: QUERY, budgetTokens: 10_000, includeContent: true, seeds: ['src/notes.md'] });
+    expect(pack.omitted).toEqual(expect.arrayContaining([{ ref: 'src/notes.md', reason: 'rejected: sensitive path' }]));
     expect(JSON.stringify(pack)).not.toContain('supersecretvalue');
   });
 
