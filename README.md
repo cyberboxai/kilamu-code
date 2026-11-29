@@ -121,7 +121,7 @@ Version 0.1.0 is a functional MVP. [`PROGRESS.md`](PROGRESS.md) classifies every
 - Code parsing is heuristic: regex and line scanners, not Tree-sitter yet.
 - Per-agent token usage is not exposed by Claude Code, so Kilamu reports it as UNAVAILABLE.
 
-Kilamu does not claim percentage savings. In a 70-trial A/B run against plain Claude Code (7 tasks × 5 runs, Sonnet), correctness was equal (35/35 each). But Kilamu cost **+6.9%** more and was never invoked by the model on its own: it adds always-on overhead without being used. Making it engage when it should is the top open item. Method, results and caveats are in [`docs/COST_ENGINE.md`](docs/COST_ENGINE.md).
+**Kilamu does not claim to save cost or tokens.** Its value is engineering discipline: tracked tasks, completion only after `kilamu verify` proves it, impact analysis across layers, and recovery after interruptions. Those cost tokens. In a 70-trial A/B run against plain Claude Code (7 tasks × 5 runs, Sonnet), correctness was equal (35/35 each), Kilamu cost **+6.9%** more, and the model never invoked it on its own. Since then, a session-start hint makes the model use it (one probe: +14% cost on that task). Method, results and caveats are in [`docs/COST_ENGINE.md`](docs/COST_ENGINE.md).
 
 ## Development
 

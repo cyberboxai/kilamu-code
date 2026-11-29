@@ -179,7 +179,7 @@ Three options prepare the next run. Measuring the ADR-016 hint needs all three.
   - `node` was already allowed, so `python3` adds no new capability class.
   - `narrow` reproduces the earlier runs. A resume of an older file uses it automatically.
 
-**Proposed run (needs the founder's go-ahead).**
+**Proposed run: dropped (2026-11-29).** The founder decided not to run it: Kilamu makes no cost-saving claim, so there is no claim for it to test. The plan is kept for reference.
 - **Command.** `--arms A,B,C --plugin-ref <hint branch> --isolate --runs 3`: 7 tasks × 3 runs × 3 arms = 63 trials.
 - **ESTIMATED cost.** Arms A and B cost about 0.09 USD per trial in the full run. Arm C runs orchestration (planning, possibly subagents, `kilamu verify`), and its cost is unknown, assumed to be 3–6× that. The total is about 10–20 USD.
 - **Probe first.** One group on `multi-feature`, about 1 USD, confirms that arm C's slash-command invocation works in `-p` mode.
@@ -196,5 +196,5 @@ Three options prepare the next run. Measuring the ADR-016 hint needs all three.
 - **The hint changed behaviour.** With it, the model invoked Kilamu on its own. The full run without the hint had 0 of 35.
 - **No arm spawned a subagent.** On this task Kilamu added planning and verification cost but no parallelism.
 - **Isolation.** `cc-plugin-easel` differed between arms, which is tolerated and recorded.
-- **Not shown.** Whether engagement pays off. That needs the full run at N ≥ 3, and ideally a task large enough for SUBAGENT mode.
+- **Not shown.** Whether engagement pays off. That would need the dropped full run at N ≥ 3, and ideally a task large enough for SUBAGENT mode. Kilamu therefore makes no claim about it.
 

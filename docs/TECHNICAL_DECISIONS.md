@@ -107,7 +107,8 @@ Each decision is listed with its context, choice, rationale and consequences. Su
 - **Consequences.**
   - Every session in an initialised project pays about 120 more tokens.
   - The hint may over-trigger orchestration on small tasks, which costs more than it saves.
-  - Neither benefit nor harm is measured yet. Shipping as default-on is provisional until an A/B run with the hint (and an explicit-invocation arm) shows its effect.
+  - One probe (n = 1, 0.51 USD, `docs/COST_ENGINE.md`) showed the hint changes behaviour: the model invoked `orchestrate` on its own, at +14% cost on that task.
+  - **Settled 2026-11-29:** the founder dropped the paid A/B run and Kilamu makes no cost-saving claim. The hint stays on by default because Kilamu's value (tracked tasks, verified completion, impact analysis, recovery) only exists when it is used. Projects that prefer not to pay its roughly 120 tokens switch it off with `hints.sessionStart`.
 ## ADR-017: Measure duplicate reads before acting on them
 - **Context.** `ReadTracker` existed with no hook feeding it. A hook could tell the model "unchanged since your last read", or even replace the Read result, but the platform facts are uncertain. Checked against the Claude Code docs on 2026-11-29:
   - Claude Code's own handling of unchanged re-reads is not documented.
