@@ -6,9 +6,9 @@ Last updated: 2026-11-26 · Lead: Claude (founding engineering team) · Founder:
 | Check | Result |
 |---|---|
 | `npm run typecheck` (tsc strict, erasableSyntaxOnly) | clean, 0 errors |
-| `npm test` (vitest: unit, integration, e2e) | **391/391 passed** in 25 files (latest full run; no `.skip`/`.only`) |
+| `npm test` (vitest: unit, integration, e2e) | **526 passed, 1 skipped** in 34 files on Linux (2026-11-29). The skipped test is Windows-only (`it.runIf(win32)`); no `.skip`/`.only` |
 | `claude plugin validate .` | ✔ Validation passed |
-| GitHub Actions CI (`.github/workflows/ci.yml`) | typecheck + 391/391 tests green on Linux and macOS × Node 22 and 24. Plugin validates with an unauthenticated, pinned CLI |
+| GitHub Actions CI (`.github/workflows/ci.yml`) | typecheck + tests green on Linux and macOS × Node 22 and 24, and Windows × Node 22 (A/B harness tests excluded there). Plugin validates with an unauthenticated, pinned CLI |
 | `claude --plugin-dir . plugin list` / `plugin details` | ✔ loaded. 6 skills, 6 agents, 5 hooks; ~1,085 always-on tokens (Claude Code's estimate) |
 | Live headless session (`claude -p --model haiku --plugin-dir .`) | SessionStart injected `[Kilamu Code] Active execution …`; `kilamu version` ran as a bare command through the plugin's `bin/` |
 | Local benchmarks (`npm run bench`) | see `docs/COST_ENGINE.md` |
@@ -54,6 +54,8 @@ These have automated tests, and where noted, live or dogfood evidence.
 - **PostToolUse automatic compression of Bash output.** Opt-in and off by default. Unit-level only; `updatedToolOutput` not exercised live.
 - **Statusline in a live interactive session.** Tested with real payload shapes, not installed in a live UI.
 - **Windows.** CI runs the full test suite on Windows × Node 22. No live Claude Code session on Windows yet. `.cmd` tools other than npm/npx cannot be verification commands; see KNOWN_ISSUES.md.
+- **Session-start engagement hint (ADR-016).** On by default. In one probe the model then invoked `orchestrate` on its own (+14% cost on that task, n = 1). Not measured at scale: the paid run was dropped on 2026-11-29, and Kilamu makes no cost-saving claim.
+- **Explicit-invocation A/B arm** (`--arms A,B,C`). It works in `-p` mode (probe), but no full run used it.
 
 ### PARTIALLY IMPLEMENTED
 - **Duplicate-read tracking.** An opt-in Read hook records reads, and `kilamu usage` reports repeats (MEASURED). The behaviour is tested end-to-end through the shell gate. Not observed live. Nothing tells the model a file is unchanged yet (ADR-017).
@@ -61,8 +63,6 @@ These have automated tests, and where noted, live or dogfood evidence.
 - **Tool intelligence.** Discovery covers project `.mcp.json` only, by name and transport. Recommendations come from keyword heuristics. A result cache API exists but is unused by commands.
 
 ### PLANNED
-- **Kilamu engagement.** The plugin is never used on its own initiative: 0/35 sessions in the full A/B run. The always-on layer is pure overhead until that changes. Options: a SessionStart hint in initialised projects, or a prompt-classification hook. Either must be benchmarked.
-- **Explicit-invocation A/B arm** (`/kilamu-code:orchestrate`), to measure Kilamu's value when it is used.
 - Tree-sitter parsers.
 - Worktree isolation for TEAM writers.
 - Re-planning of active executions.
@@ -112,7 +112,7 @@ Median of 5 runs on this repository:
 - Kilamu engaged in **0/35** sessions, including the multi-deliverable task, so this measures its always-on overhead only.
 - The run was interrupted by the account usage limit after 26 trials and finished with `--resume`.
 
-No savings percentage versus plain Claude Code is claimed. The plugin as installed measurably costs more. See `docs/COST_ENGINE.md`.
+Kilamu makes no cost-saving claim. The plugin as measured costs more; its value is verified, tracked, recoverable work. See `docs/COST_ENGINE.md`.
 
 ## Prioritised remaining work
 See `TASKS.md` → "Next up".
