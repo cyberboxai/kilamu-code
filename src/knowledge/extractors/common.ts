@@ -176,7 +176,7 @@ function stringEnd(text: string, start: number, quote: string, interpolation = f
 const REGEX_PRECEDER = /[(,=:[!&|?{};+\-*%<>~^]/;
 /** Keywords after which a `/` starts a regex literal (`return /x/`). `of` is left out: it is more often a variable name. */
 const REGEX_KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
-/** Longest top-level regex literal looked for, so a line of unclosed `/[` stays linear. */
+/** Longest regex literal looked for, so a line of unclosed `/[` stays linear (top level and inside `${}`). */
 const MAX_REGEX_SCAN = 512;
 
 /**
@@ -220,7 +220,7 @@ function interpolationEnd(text: string, from: number): number {
       if (ch !== '`' && text[end - 1] !== ch) return -1; // ended at a newline: not a string after all
       j = end - 1;
     } else if (ch === '/' && REGEX_PRECEDER.test(prev) && text[j + 1] !== '/' && text[j + 1] !== '*') {
-      const end = regexEnd(text, j);
+      const end = regexEnd(text, j, MAX_REGEX_SCAN);
       if (end !== -1) j = end - 1;
     }
     if (!/\s/.test(ch)) prev = ch;
