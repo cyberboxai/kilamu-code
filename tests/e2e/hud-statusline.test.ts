@@ -13,7 +13,7 @@ const BIN = join(REPO, 'bin', 'kilamu');
 const GATE = join(REPO, 'hooks', 'telemetry.sh');
 let root: string;
 
-const env = (extra: Record<string, string> = {}) => ({ ...process.env, KILAMU_PROJECT_DIR: root, CLAUDE_PROJECT_DIR: root, CLAUDE_ENV_FILE: '', KILAMU_SESSION_ID: '', NO_COLOR: '1', COLUMNS: '', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', TMUX: '', ...extra });
+const env = (extra: Record<string, string> = {}) => ({ ...process.env, KILAMU_PROJECT_DIR: root, CLAUDE_PROJECT_DIR: root, CLAUDE_ENV_FILE: '', KILAMU_SESSION_ID: '', NO_COLOR: '1', COLUMNS: '', LANG: 'en_US.UTF-8', TERM: 'xterm-256color', TMUX: '', WT_SESSION: '1', ...extra }); // a Unicode-capable terminal on every OS (glyph auto-detection is unit-tested)
 const k = (args: string[], stdin?: string, extra: Record<string, string> = {}) => runScript(BIN, args, { cwd: root, input: stdin, encoding: 'utf8', timeout: 60_000, env: env(extra) });
 const payload = (over: Record<string, unknown> = {}) => JSON.stringify({
   session_id: 's1', version: '2.1.332', model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, effort: { level: 'high' },

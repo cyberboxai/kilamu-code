@@ -31,7 +31,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'kilamu-hudcmd-'));
   rmSync(userConfigFile(), { force: true });
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
 describe('kilamu hud (end to end)', { timeout: 240_000 }, () => {
   it('show and log need kilamu init and say so; diagnostics works anyway', () => {
@@ -172,7 +172,9 @@ describe('kilamu hud (end to end)', { timeout: 240_000 }, () => {
     expect(out.systemMessage).toBeUndefined();
   });
 
-  it('watch and log --follow keep printing until interrupted', () => {
+  // Skipped on Windows: the test stops the loop with a signal, which reaches the `sh` launcher there but not
+  // its Node child (no POSIX signals), leaving the process running. The loop itself is plain Node.
+  it.skipIf(process.platform === 'win32')('watch and log --follow keep printing until interrupted', () => {
     expect(k(['init']).status).toBe(0);
     gate({ hook_event_name: 'SubagentStart', agent_id: 'g1', agent_type: 'Explore' });
     const watched = runFor(['hud', 'watch', '--session', 's1', '--interval', '1'], 8_000);
