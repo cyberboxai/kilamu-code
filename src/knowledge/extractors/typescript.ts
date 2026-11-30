@@ -15,7 +15,7 @@ import { JS_DECLARATION_KINDS, jsSyntaxFacts, replaceDeclarations } from './synt
  * name, column = property name, join column = `<relation>Id`) unless names are given.
  */
 export const PARSER_NAME = 'ts-js-regex';
-export const PARSER_VERSION = 3;
+export const PARSER_VERSION = 4;
 /** Identity when Tree-sitter supplies declarations and calls (ADR-019). */
 export const SYNTAX_PARSER_NAME = 'ts-js-tree-sitter';
 export const SYNTAX_PARSER_VERSION = 1;
@@ -219,14 +219,19 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
 const TS_SELF = new Set(['this']);
 
 /** Tokens after which a `{` in a return-type annotation opens an object type, not the body. */
-const TYPE_LITERAL_AFTER = new Set([':', '|', '&', '<', ',', '(', '[', '?', '=>']);
+const TYPE_LITERAL_AFTER = new Set([':', '|', '&', '<', ',', '(', '[', '?', '=>', 'is', 'extends', 'keyof', 'readonly', 'infer']);
+/** A line that clearly starts a new declaration: a signature still open there never completed. */
+const NEW_DECLARATION = /^(?:export\s|declare\s|function[\s*]|class\s|interface\s|(?:const|let|var)\s+[\w$]+\s*[=:])/;
+/** How a line may start when it continues a signature (`{` on its own line, `| B`, `=> {`, `: T`, `extends …`). */
+const CONTINUES_SIGNATURE = /^(?:[{|&[.?=<:]|(?:extends|is|keyof)\b)/;
 
 /**
  * 1-based end line of a function, method or arrow declared on line `i` (0-based), skipping the braces of
  * its generic parameters, parameter list and return type (`(o: { a: T }): { b: U } {`), which
  * `blockEnd` would take for the body. For an arrow (`isArrow`), the first top-level `=>` after the
- * parameters is the arrow itself. A top-level `;` before any body means no body (an overload or an
- * abstract method). Null when the signature does not read that way; the caller then uses `blockEnd`.
+ * parameters is the arrow itself. No body: a top-level `;`, or (semicolon-free code) a complete
+ * signature whose next line does not continue it (an overload, `declare function`, an abstract method).
+ * Null when the signature does not read that way; the caller then uses `blockEnd`.
  */
 function callableEnd(skel: string[], i: number, isArrow: boolean): number | null {
   const limit = Math.min(skel.length, i + 200);
@@ -237,13 +242,16 @@ function callableEnd(skel: string[], i: number, isArrow: boolean): number | null
   let prev = ')';
   for (let k = i; k < limit; k++) {
     const line = skel[k]!;
+    if (k > i && NEW_DECLARATION.test(line.trimStart())) return null; // let blockEnd decide, as before
     for (let c = 0; c < line.length; c++) {
       const ch = line[c]!;
       if (ch === ' ' || ch === '\t' || ch === '\r') continue;
       const arrow = ch === '=' && line[c + 1] === '>';
       if (phase === 'pre') {
-        if (arrow) return null; // `x => …` without parentheses
-        if (ch === '<') angle++;
+        if (arrow) {
+          if (angle === 0) return null; // `x => …` without parentheses
+          c++; // a function type inside generic parameters (`F extends (...a: any[]) => any`)
+        } else if (ch === '<') angle++;
         else if (ch === '>' && --angle < 0) return null;
         else if (ch === '(' && angle === 0) { phase = 'params'; paren = 1; }
         else if ((ch === '{' || ch === ';') && angle === 0) return null;
@@ -257,11 +265,19 @@ function callableEnd(skel: string[], i: number, isArrow: boolean): number | null
       if (arrow) {
         c++;
         if (depth === 0 && isArrow) { // the arrow: a block body must follow
-          const rest = line.slice(c + 1).trim() || (skel.slice(k + 1, limit).find((l) => l.trim()) ?? '').trim();
-          if (!rest.startsWith('{')) return null;
-          return braceBlockEnd(skel, k, line.slice(c + 1).trim() ? line.indexOf('{', c + 1) : -1);
+          const rest = line.slice(c + 1).trim();
+          const body = rest || (skel.slice(k + 1, limit).find((l) => l.trim()) ?? '').trim();
+          if (!body.startsWith('{')) return null;
+          return braceBlockEnd(skel, k, rest ? line.indexOf('{', c + 1) : -1);
         }
         prev = '=>';
+        continue;
+      }
+      if (/[A-Za-z_$]/.test(ch)) { // a whole word, so `is`, `extends` and `keyof` are seen as tokens
+        let e = c + 1;
+        while (e < line.length && /[\w$]/.test(line[e]!)) e++;
+        prev = line.slice(c, e);
+        c = e - 1;
         continue;
       }
       if (depth === 0) {
@@ -271,6 +287,11 @@ function callableEnd(skel: string[], i: number, isArrow: boolean): number | null
       if (ch === '(' || ch === '[' || ch === '<' || ch === '{') depth++;
       else if ((ch === ')' || ch === ']' || ch === '>' || ch === '}') && --depth < 0) return null;
       prev = ch;
+    }
+    if (phase === 'after' && depth === 0 && !TYPE_LITERAL_AFTER.has(prev)) {
+      let n = k + 1;
+      while (n < limit && !skel[n]!.trim()) n++;
+      if (n < limit && !CONTINUES_SIGNATURE.test(skel[n]!.trim())) return k + 1; // complete signature, no body
     }
   }
   return null;
