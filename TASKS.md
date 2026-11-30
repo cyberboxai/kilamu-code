@@ -16,7 +16,7 @@ Status values: ✅ done and verified · 🟡 done, not fully verified · ⏳ pla
 - ✅ Task state machine with VERIFIED reachable only through the engine
 - ✅ Verification engine: policy-checked commands, file checks, artifacts, attestations
 - ✅ CLI (`bin/kilamu`), diagnostics (`doctor`), init with trust
-- ✅ Orchestration through the skill, driven by a model end-to-end (live headless run, 2026-11-29: 4/4 tasks VERIFIED, execution COMPLETED)
+- ✅ Orchestration through the skill, driven by a model end-to-end (live headless runs, 2026-11-29). After the plan-first fix, SUBAGENT mode was followed: 4 developer subagents, 4/4 VERIFIED, COMPLETED
 
 ## Phase 2: Context intelligence ✅ / 🟡
 - ✅ Incremental project index (files, symbols, edges, FTS5)
@@ -64,10 +64,9 @@ Kilamu makes no cost-saving claim. These features measure and bound spend; they 
 - ✅ Update-safe statusline shim (R-07)
 
 ## Next up (priority order)
-1. SUBAGENT mode is chosen but not followed: in the live run the model did all four tasks itself. Make the orchestrate skill's SUBAGENT instructions concrete (one Agent call per independent task, with its brief), then re-check live.
-2. Sensitive-path checks on the resolved path as well as the named one, in context packs and memory sources (follow-up from the PR #13 security review).
-3. Manual checks in an interactive session (not possible headless):
+1. Sensitive-path checks on the resolved path as well as the named one, in context packs and memory sources (follow-up from the PR #13 security review).
+2. Manual checks in an interactive session (not possible headless):
    - TEAM mode with Agent Teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`): a plan with two independent writers forms a team, and the TaskCompleted gate blocks an unverified task.
    - The statusline in the live UI (`kilamu statusline install --scope project`).
    - A session on Windows with Git for Windows: SessionStart orientation, `kilamu verify` running `npm test`.
-4. Release prep: version bump, CHANGELOG release section, README claims check.
+3. Release prep: version bump, CHANGELOG release section, README claims check.

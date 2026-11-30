@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POSIX_MODES, runScript } from '../helpers/launcher.ts';
 
@@ -43,6 +44,34 @@ describe('review regressions', { timeout: 240_000 }, () => {
     expect(k(['statusline', 'install', '--help']).code).toBe(0);
     expect(existsSync(join(root, '.kilamu'))).toBe(false);
     expect(existsSync(join(root, '.claude'))).toBe(false);
+  });
+
+  it('plan create notes owned files that changed before the plan (work done first)', () => {
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src/a.js'), 'export const a = 1;\n');
+    git(['add', '-A']);
+    git(['commit', '-qm', 'init']);
+    expect(k(['init']).code).toBe(0);
+    const p = (files: string[], objective: string) => plan({ objective, tasks: [{ id: 'T1', title: 't', description: 'd', role: 'developer', files, acceptance: [{ kind: 'command', command: 'npm test' }] }] }, `${objective}.json`);
+    const clean = k(['plan', 'create', '--file', p(['src/a.js'], 'clean')]);
+    expect(clean.code).toBe(0);
+    expect(clean.out).not.toMatch(/uncommitted/);
+    writeFileSync(join(root, 'src/a.js'), 'export const a = 2;\n');
+    const dirty = k(['plan', 'create', '--file', p(['src/a.js'], 'dirty')]);
+    expect(dirty.code).toBe(0);
+    expect(dirty.out).toMatch(/1 owned file\(s\) already have uncommitted changes \(src\/a\.js\)/);
+    // JSON output and the event log carry the same list; Kilamu's own .kilamu/ files are not project work.
+    const json = k(['plan', 'create', '--json', '--file', p(['.', 'src/a.js'], 'json')]);
+    expect(json.code).toBe(0);
+    const data = JSON.parse(json.out) as { execution: { id: string }; preexistingChanges: string[] };
+    expect(data.preexistingChanges).toEqual(['src/a.js']);
+    const db = new DatabaseSync(join(root, '.kilamu/state/execution.db'), { readOnly: true });
+    try {
+      const row = db.prepare("SELECT data_json FROM events WHERE type = 'plan.preexisting_changes' AND execution_id = ?").get(data.execution.id) as { data_json: string } | undefined;
+      expect(JSON.parse(row!.data_json)).toEqual({ files: ['src/a.js'], count: 1 });
+    } finally {
+      db.close();
+    }
   });
 
   it('a .kilamu/ shipped in the repository is ignored by hooks and refused by init', () => {
