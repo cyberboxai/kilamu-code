@@ -16,7 +16,9 @@
 | Plugin skills, agents, hooks, `bin/` | Stable | Yes | — |
 | Agent Teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`) | Experimental | No | TEAM plans fall back to SUBAGENT. The fallback is shown as a constraint in `kilamu plan create`. |
 | TaskCompleted hook | Teams only | No | The lead runs `kilamu verify` explicitly. |
-| Statusline | Stable | No | Usage reported as UNAVAILABLE |
+| Statusline | Stable | No | No HUD; usage reported as UNAVAILABLE |
+| Async command hooks (`async: true`) for session telemetry | Stable | No | Without hooks (project not initialised, `telemetry.enabled` false) the HUD shows Claude Code's data only |
+| Hook `systemMessage` (session banner) | Stable | No | No banner; everything else unchanged |
 | `-p` / headless mode | Stable | — | Teams do not form in `-p` mode (a documented platform limit). Kilamu falls back as above. |
 
 ## Experimental features: Kilamu never enables them for you

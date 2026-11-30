@@ -27,7 +27,7 @@ Kilamu Code has two layers. The model reasons and the engine keeps the books. Th
 │  memory/         store (validation, staleness, promotion, export)            │
 │  cost/           usage (statusline, MEASURED) · policy (ESTIMATED) · report  │
 │  tools/          MCP discovery · tool selection · result cache               │
-│  observability/  events · statusline HUD · doctor                            │
+│  observability/  events · session-telemetry · hud · terminal-logger · doctor │
 │  core/           types (contracts) · config · paths · redact · exec · log    │
 │  persistence/    node:sqlite · versioned migrations · tx · backup            │
 └───────────────────────────────┬──────────────────────────────────────────────┘
@@ -50,7 +50,7 @@ Kilamu Code has two layers. The model reasons and the engine keeps the books. Th
 | H. Execution persistence | `src/execution/`, `src/persistence/` | Executions, tasks, state machine, checkpoints, recovery | `executions`, `tasks`, `task_events`, `checkpoints` |
 | I. Verification engine | `src/verification/` | Check detection, criterion evaluation, evidence | `verification_runs` |
 | J. Tool intelligence | `src/tools/` | MCP discovery (names only), recommendations, cache | `tool_cache` |
-| K. Observability | `src/observability/`, `src/core/log.ts` | Events, HUD rendering, doctor, JSONL logs | `events` |
+| K. Observability | `src/observability/`, `src/core/log.ts` | Events, session telemetry (hook events → counters), HUD statusline and dashboard, terminal log, doctor, JSONL logs | `events`; `telemetry_*`, `usage_samples`, `statusline_snapshots` in `telemetry.db` |
 
 **Dependency rule.** Modules depend on `core/`, `persistence/`, and the narrow interfaces in `core/types.ts` (`KnowledgeQuery`, `ArtifactSink`, `HudState`). They do not import each other's internals. The exceptions are composition points:
 - `app.ts`;
