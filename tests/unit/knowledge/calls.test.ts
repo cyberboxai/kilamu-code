@@ -122,6 +122,28 @@ describe('call graph re-review regressions', () => {
     expect(r.symbols.find((x) => x.name === 'd')).toMatchObject({ lineStart: 7, lineEnd: 7 });
   });
 
+  it('object types in parameters and return types are not the body (13% of this repo\'s callables ended early)', () => {
+    const r = ts.extract('src/sig.ts', [
+      'export function parse(argv: string[], opts: { strict?: boolean } = {}): { sub: string; rest: string[] } {',
+      '  const sub = argv[0] ?? "";', '  return { sub, rest: tail(argv) };', '}',
+      'function tail<T extends { length: number }>(xs: T[]): Promise<{ n: number }> | T[] {', '  return xs.slice(1);', '}',
+      'export function over(a: string): void;', 'export function over(a: string | number): { a: unknown } {', '  return { a: tail([a]) };', '}',
+      'export const run = async (o: { argv: string[] }): Promise<{ ok: boolean }> => {', '  parse(o.argv);', '  return { ok: true };', '};',
+      'export class App {', '  static open(root?: string, opts: { create?: boolean } = {}): App {', '    return make(root);', '  }',
+      '  get info(): { name: string } {', '    return { name: tail(["x"]).length + "" };', '  }', '}',
+      'function make(r?: string): App { return new App(); }',
+      'function factory(): () => { a: number } {', '  return () => ({ a: tail([1]).length });', '}',
+      '',
+    ].join('\n'));
+    const range = (name: string) => { const x = r.symbols.find((s) => s.name === name)!; return `${x.lineStart}-${x.lineEnd}`; };
+    expect(['parse', 'tail', 'run', 'App.open', 'App.info', 'make', 'factory'].map(range)).toEqual(['1-4', '5-7', '12-15', '17-19', '20-22', '24-24', '25-27']);
+    expect(calls(r)).toEqual(expect.arrayContaining([
+      'symbol:src/sig.ts#App.info -> symbol:src/sig.ts#tail @21', 'symbol:src/sig.ts#App.open -> symbol:src/sig.ts#make @18',
+      'symbol:src/sig.ts#factory -> symbol:src/sig.ts#tail @26', 'symbol:src/sig.ts#parse -> symbol:src/sig.ts#tail @3',
+      'symbol:src/sig.ts#run -> symbol:src/sig.ts#parse @13',
+    ]));
+  });
+
   it('R1: Kotlin backtick identifiers are not templates', () => {
     const r = jvm.extract('src/test/kotlin/GreeterTest.kt', ['class GreeterTest {', '  fun `handles ${ open brace`() {}', '}', 'class Other {', '  fun run() {}', '}', ''].join('\n'));
     expect(r.symbols.find((x) => x.name === 'GreeterTest')).toMatchObject({ lineStart: 1, lineEnd: 3 });
