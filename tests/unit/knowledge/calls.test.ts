@@ -122,6 +122,35 @@ describe('call graph re-review regressions', () => {
     expect(r.symbols.find((x) => x.name === 'd')).toMatchObject({ lineStart: 7, lineEnd: 7 });
   });
 
+  it('divisions that look like regex starts do not swallow a trailing comment (regex-literal review)', () => {
+    const ok = (rel: string, lines: string[]) => ts.extract(rel, [...lines, ''].join('\n'));
+    // `i++ / 2` then `//`: the comment must stay a comment (its b() is not a call, its backtick opens nothing).
+    const inc = ok('src/inc.ts', ['function a(i: number) { return i++ / 2; } // see b()', 'function b() { return 1; }', 'function c() { return b(); }']);
+    expect(calls(inc)).toEqual(['symbol:src/inc.ts#c -> symbol:src/inc.ts#b @3']);
+    expect(inc.symbols.find((x) => x.name === 'a')).toMatchObject({ lineStart: 1, lineEnd: 1 });
+    // TS non-null `n! / 2` then a comment with a backtick and a brace.
+    const bang = ok('src/bang.ts', ['function a(n: number) { const h = n! / 2; return b(h); } // don`t { use b() here', 'function b(x: number) { return x; }', 'function c() { return a(1); }']);
+    expect(calls(bang)).toEqual(['symbol:src/bang.ts#a -> symbol:src/bang.ts#b @1', 'symbol:src/bang.ts#c -> symbol:src/bang.ts#a @3']);
+    expect(bang.symbols.find((x) => x.name === 'a')).toMatchObject({ lineStart: 1, lineEnd: 1 });
+    // `n! / b(m!) / 2` and `i++ / 2 + b() / 3`: divisions, so the calls between them stay.
+    expect(calls(ok('src/div.ts', ['function a(n: number, m: number) { let i = 0; return n! / b(m!) / 2 + i++ / 2 + b(1) / 3; }', 'function b(x: number) { return x; }'])))
+      .toEqual(['symbol:src/div.ts#a -> symbol:src/div.ts#b @1']);
+    // JSX: `{...p} />` and `{16} />` are self-closing tags, not regex starts.
+    const jsx = ok('src/v.tsx', ['function g(x: number) { return x; }', 'function t(s: string) { return s; }',
+      'export function V(p: object) { return <><Foo {...p} /><Bar b={g(1)} /><p><Icon size={16} /> {t("back")}</p></>; }', 'export function W() { return V({}); }']);
+    expect(calls(jsx)).toEqual(['symbol:src/v.tsx#V -> symbol:src/v.tsx#g @3', 'symbol:src/v.tsx#V -> symbol:src/v.tsx#t @3', 'symbol:src/v.tsx#W -> symbol:src/v.tsx#V @4']);
+    // `return!/'/.test(s)` (minified style) is still a regex, and a variable named `of` divides.
+    expect(calls(ok('src/min.js', ["function a(s){return!/'/.test(s)}", "function b(){return a('x')}"]))).toEqual(['symbol:src/min.js#b -> symbol:src/min.js#a @2']);
+    expect(calls(ok('src/of.ts', ['function a(x: number, of: number) { return x / of / b() / 2; }', 'function b() { return 1; }']))).toEqual(['symbol:src/of.ts#a -> symbol:src/of.ts#b @1']);
+  });
+
+  it('a long line of unclosed regex starts stays linear', () => {
+    const time = (n: number) => { const t = performance.now(); ts.extract('src/p.js', `x = ${'(/['.repeat(n)}\n`); return performance.now() - t; };
+    time(500);
+    const small = time(2000), big = time(8000);
+    expect(big).toBeLessThan(small * 8 + 250);
+  });
+
   it('R1: Kotlin backtick identifiers are not templates', () => {
     const r = jvm.extract('src/test/kotlin/GreeterTest.kt', ['class GreeterTest {', '  fun `handles ${ open brace`() {}', '}', 'class Other {', '  fun run() {}', '}', ''].join('\n'));
     expect(r.symbols.find((x) => x.name === 'GreeterTest')).toMatchObject({ lineStart: 1, lineEnd: 3 });
