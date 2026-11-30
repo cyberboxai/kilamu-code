@@ -11,6 +11,8 @@ export interface ProjectPaths {
   dataDir: string;
   stateDir: string;
   dbFile: string;
+  /** Expendable session telemetry (synchronous = OFF), kept apart from the durable execution state. */
+  telemetryDbFile: string;
   memoryDir: string;
   indexDir: string;
   artifactsDir: string;
@@ -43,6 +45,7 @@ export function projectPaths(root: string): ProjectPaths {
     dataDir,
     stateDir,
     dbFile: join(stateDir, 'execution.db'),
+    telemetryDbFile: join(stateDir, 'telemetry.db'),
     memoryDir: join(dataDir, 'memory'),
     indexDir: join(dataDir, 'index'),
     artifactsDir: join(dataDir, 'artifacts'),

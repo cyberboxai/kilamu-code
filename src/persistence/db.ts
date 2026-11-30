@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, renameSync } from 'node:fs';
 import { KilamuError } from '../core/errors.ts';
-import { MIGRATIONS, SCHEMA_VERSION } from './migrations.ts';
+import { MIGRATIONS, type Migration } from './migrations.ts';
 
 /**
  * SQLite access via Node's built-in `node:sqlite` (zero native dependencies,
@@ -16,11 +16,24 @@ export interface OpenResult {
   migratedFrom: number;
 }
 
-function configure(db: Db): void {
+export interface OpenOptions {
+  /** Schema to migrate to (default: the execution database's). */
+  migrations?: Migration[];
+  /**
+   * NORMAL (default) is crash-safe in WAL mode. OFF skips every fsync and is used only for the
+   * expendable telemetry database: an OS crash or power loss may corrupt it, and a corrupt file is
+   * quarantined and recreated on the next open.
+   */
+  synchronous?: 'NORMAL' | 'OFF';
+  /** How long to wait for a lock (default 5000 ms). Background writers can afford to wait longer. */
+  busyTimeoutMs?: number;
+}
+
+function configure(db: Db, synchronous: 'NORMAL' | 'OFF', busyTimeoutMs: number): void {
   // busy_timeout first: concurrent first opens race on the WAL switch.
-  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(busyTimeoutMs))}`);
   db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA synchronous = NORMAL');
+  db.exec(`PRAGMA synchronous = ${synchronous === 'OFF' ? 'OFF' : 'NORMAL'}`);
   db.exec('PRAGMA foreign_keys = ON');
 }
 
@@ -31,12 +44,13 @@ export function currentVersion(db: Db): number {
   return v ? Number(v.value) : 0;
 }
 
-export function migrate(db: Db): number {
+export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
   const from = currentVersion(db);
-  if (from > SCHEMA_VERSION) {
-    throw new KilamuError('SCHEMA_TOO_NEW', `Database schema v${from} is newer than this Kilamu Code build (v${SCHEMA_VERSION}). Upgrade the plugin.`);
+  const target = migrations[migrations.length - 1]!.version;
+  if (from > target) {
+    throw new KilamuError('SCHEMA_TOO_NEW', `Database schema v${from} is newer than this Kilamu Code build (v${target}). Upgrade the plugin.`);
   }
-  for (const m of MIGRATIONS) {
+  for (const m of migrations) {
     if (m.version <= from) continue;
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -56,21 +70,24 @@ export function migrate(db: Db): number {
   return from;
 }
 
-function isCorruption(e: unknown): boolean {
+export function isCorruption(e: unknown): boolean {
+  // node:sqlite errors carry SQLite's extended result code; the primary code is its low byte.
+  const code = (e as { errcode?: unknown })?.errcode;
+  if (typeof code === 'number') return [11, 26].includes(code & 0xff); // SQLITE_CORRUPT, SQLITE_NOTADB
   const msg = (e as Error)?.message ?? '';
-  return /malformed|not a database|SQLITE_CORRUPT|SQLITE_NOTADB|file is encrypted/i.test(msg);
+  return !/malformed JSON/i.test(msg) && /malformed|not a database|SQLITE_CORRUPT|SQLITE_NOTADB|file is encrypted/i.test(msg);
 }
 
 /**
  * Open (or create) a database. On corruption the file is quarantined as
  * `<file>.corrupt-<timestamp>` (never deleted) and a fresh database created.
  */
-export function openDb(file: string): OpenResult {
+export function openDb(file: string, opts: OpenOptions = {}): OpenResult {
   let recoveredFrom: string | null = null;
   const tryOpen = (): Db => {
     const db = new DatabaseSync(file);
     try {
-      configure(db);
+      configure(db, opts.synchronous ?? 'NORMAL', opts.busyTimeoutMs ?? 5000);
       // Cheap probe on every open (hooks/statusline are hot paths); the full
       // integrity check runs in `kilamu doctor` (integrityCheck below).
       db.prepare('SELECT count(*) FROM sqlite_master').get();
@@ -85,19 +102,25 @@ export function openDb(file: string): OpenResult {
     db = tryOpen();
   } catch (e) {
     if (!isCorruption(e) || file === ':memory:' || !existsSync(file)) throw e;
-    recoveredFrom = `${file}.corrupt-${Date.now()}`;
-    renameSync(file, recoveredFrom);
-    for (const ext of ['-wal', '-shm']) if (existsSync(file + ext)) renameSync(file + ext, recoveredFrom + ext);
+    recoveredFrom = quarantine(file);
     db = tryOpen();
   }
   let migratedFrom: number;
   try {
-    migratedFrom = migrate(db);
+    migratedFrom = migrate(db, opts.migrations ?? MIGRATIONS);
   } catch (e) {
     db.close();
     throw e;
   }
   return { db, recoveredFrom, migratedFrom };
+}
+
+/** Move a corrupt database (and its WAL/SHM) aside as `<file>.corrupt-<timestamp>`; never deletes. */
+export function quarantine(file: string): string {
+  const target = `${file}.corrupt-${Date.now()}`;
+  renameSync(file, target);
+  for (const ext of ['-wal', '-shm']) if (existsSync(file + ext)) renameSync(file + ext, target + ext);
+  return target;
 }
 
 /** Run `fn` inside a transaction; rolls back on throw. Not re-entrant. */

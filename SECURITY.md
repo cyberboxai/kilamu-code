@@ -3,7 +3,7 @@
 Kilamu Code runs locally, with your user's privileges, inside Claude Code sessions. This document covers its threat model and its controls. To report a vulnerability, contact the maintainer, Wilker Flores, privately. Do not open a public issue.
 
 ## Principles
-- **Local-first.** Kilamu sends no telemetry and never uploads anything. It makes one kind of network call, described in ADR-019:
+- **Local-first.** Kilamu never uploads anything. Its session telemetry (ADR-020, `docs/SESSION_TELEMETRY.md`) stays in the project's `.kilamu/state/telemetry.db`: tool names, ids and durations, never tool inputs or outputs, except a redacted one-line error summary for failed calls. It makes one kind of network call, described in ADR-019:
   - **What and when.** The first indexing run in a project with TS/JS or Python files downloads the pinned Tree-sitter runtime and grammars, about 5.7 MB, from `registry.npmjs.org`. That is `kilamu index`, or `search`, `symbols`, `impact` or `context` on an empty index. `registry.npmjs.org` is the only host in `plugin.json` `network.hosts`. A notice goes to stderr before the download, and a failed download is not retried for 10 minutes.
   - **Integrity.** Each tarball must match its pinned SHA-512 and size, and each extracted file its pinned SHA-256.
   - **What runs.** The runtime (`web-tree-sitter.mjs`) and each grammar `.wasm` execute inside the `kilamu` process with your privileges. Emscripten side modules can carry JavaScript that the runtime evaluates, so the grammars are trusted code, not sandboxed data. The pins guard against tampering after review, not against a malicious release at the pinned version; trust rests on those upstream releases and on reviewing every pin change.

@@ -1,5 +1,5 @@
 {
-  "description": "Kilamu Code lifecycle hooks: session recovery/orientation, compaction preservation, agent-team verification gate. Each hook is a fast local process; none calls a model.",
+  "description": "Kilamu Code lifecycle hooks: session recovery/orientation, compaction preservation, agent-team verification gate, and async local session telemetry for the HUD. Each hook is a fast local process; none calls a model.",
   "hooks": {
     "SessionStart": [
       {
@@ -54,6 +54,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.sh\"",
+            "async": true,
+            "timeout": 30
+          }
+        ]
       }
     ],
     "SessionEnd": [
@@ -63,6 +73,90 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/kilamu\" hook session-end",
             "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.sh\"",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.sh\"",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.sh\"",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "TaskCreated": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.sh\"",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "TeammateIdle": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.sh\"",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.sh\"",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry.sh\"",
+            "async": true,
+            "timeout": 30
           }
         ]
       }
