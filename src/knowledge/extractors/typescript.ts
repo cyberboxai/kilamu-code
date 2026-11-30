@@ -99,7 +99,7 @@ interface ClassScope {
 
 export function extract(rel: string, text: string, ctx?: ExtractContext): ExtractResult {
   const b = new ResultBuilder(rel);
-  const { code, skeleton } = stripCLike(text, { backtickStrings: true, templateInterpolation: true });
+  const { code, skeleton } = stripCLike(text, { backtickStrings: true, templateInterpolation: true, regexLiterals: true });
   const starts = lineIndex(code);
   const lines = code.split('\n');
   const skel = skeleton.split('\n');
