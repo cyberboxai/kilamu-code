@@ -178,6 +178,9 @@ describe('call graph re-review regressions', () => {
     ].join('\n'));
     const range = (name: string) => { const x = r.symbols.find((s) => s.name === name)!; return `${x.lineStart}-${x.lineEnd}`; };
     expect(['memo', 'isBox', 'C.handler', 'multi', 'loose'].map(range)).toEqual(['1-3', '4-6', '8-11', '13-19', '21-23']);
+    const dflt = ts.extract('src/dflt.ts', ['function withDefaultBody(cb = () => {', '  const x = 1', '  return x', '}, o: { a: 1 } = { a: 1 }) {', '  return use(cb, o)', '}', 'function use(a: unknown, b: unknown) { return 1 }', ''].join('\n'));
+    expect(dflt.symbols.find((s) => s.name === 'withDefaultBody')).toMatchObject({ lineStart: 1, lineEnd: 6 });
+    expect(calls(dflt)).toEqual(['symbol:src/dflt.ts#withDefaultBody -> symbol:src/dflt.ts#use @5']);
     const js = ts.extract('src/plain.js', ['function a({ x } = {}, cb = () => {}) {', '  return b(x, cb)', '}', 'function b(x, cb) { return cb(x) }', ''].join('\n'));
     expect(js.symbols.find((s) => s.name === 'a')).toMatchObject({ lineStart: 1, lineEnd: 3 });
     expect(calls(js)).toEqual(['symbol:src/plain.js#a -> symbol:src/plain.js#b @2']);

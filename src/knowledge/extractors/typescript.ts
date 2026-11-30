@@ -235,14 +235,15 @@ const CONTINUES_SIGNATURE = /^(?:[{|&[.?=<:]|(?:extends|is|keyof)\b)/;
  */
 function callableEnd(skel: string[], i: number, isArrow: boolean): number | null {
   const limit = Math.min(skel.length, i + 200);
-  let phase: 'pre' | 'params' | 'after' = 'pre';
+  let phase = 'pre' as 'pre' | 'params' | 'after'; // widened: assigned inside the character loop
   let angle = 0;
   let paren = 0;
   let depth = 0; // ( [ < { inside the return type
   let prev = ')';
   for (let k = i; k < limit; k++) {
     const line = skel[k]!;
-    if (k > i && NEW_DECLARATION.test(line.trimStart())) return null; // let blockEnd decide, as before
+    // A new declaration outside the parameter list (where a default can hold a block body): let blockEnd decide, as before.
+    if (k > i && phase !== 'params' && NEW_DECLARATION.test(line.trimStart())) return null;
     for (let c = 0; c < line.length; c++) {
       const ch = line[c]!;
       if (ch === ' ' || ch === '\t' || ch === '\r') continue;
