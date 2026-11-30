@@ -12,6 +12,7 @@
  *   memory_items                         → memory
  *   usage_samples                        → cost
  *   file_reads, tool_cache               → context (dedup) / tools
+ *   (telemetry_* live in telemetry.db: TELEMETRY_MIGRATIONS below)
  * Other modules read through the owning module's API.
  */
 export interface Migration {
@@ -270,3 +271,72 @@ ALTER TABLE file_reads ADD COLUMN unchanged_repeats INTEGER NOT NULL DEFAULT 0;
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
+
+/**
+ * Session telemetry lives in its own database, `.kilamu/state/telemetry.db` (docs/SESSION_TELEMETRY.md,
+ * ADR-020): it is written on every tool call by short-lived hook processes, with `synchronous = OFF`
+ * because every fsync there cost 30-700 ms (measured). That trade-off is only acceptable for
+ * expendable data, so it is kept apart from the durable execution state above. Tables: telemetry_*
+ * → observability/session-telemetry. Tool inputs and outputs are never stored.
+ */
+export const TELEMETRY_MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'session-telemetry',
+    // An append-only event ledger whose UNIQUE (session_id, dedup_key) makes re-delivered hook events
+    // no-ops, plus per-session resource rows (one per tool name, skill, MCP server, subagent, hook, ...)
+    // that are the materialized counters the HUD reads, plus one row per session.
+    sql: `
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE telemetry_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  dedup_key TEXT NOT NULL,
+  at TEXT NOT NULL,
+  source TEXT NOT NULL,
+  category TEXT NOT NULL,
+  event TEXT NOT NULL,
+  status TEXT NOT NULL,
+  agent_id TEXT,
+  duration_ms INTEGER,
+  data_json TEXT NOT NULL DEFAULT '{}',
+  UNIQUE (session_id, dedup_key)
+);
+CREATE INDEX idx_tel_events_session ON telemetry_events(session_id, id);
+
+CREATE TABLE telemetry_resources (
+  session_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  resource_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  state TEXT NOT NULL,
+  calls INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  timed_calls INTEGER NOT NULL DEFAULT 0,
+  first_at TEXT NOT NULL,
+  last_at TEXT NOT NULL,
+  ended_at TEXT,
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (session_id, kind, resource_id)
+);
+CREATE INDEX idx_tel_resources_last ON telemetry_resources(session_id, kind, last_at);
+
+CREATE TABLE telemetry_sessions (
+  session_id TEXT PRIMARY KEY,
+  first_at TEXT NOT NULL,
+  last_at TEXT NOT NULL,
+  ended_at TEXT,
+  end_reason TEXT,
+  starts INTEGER NOT NULL DEFAULT 0,
+  resumes INTEGER NOT NULL DEFAULT 0,
+  compactions INTEGER NOT NULL DEFAULT 0,
+  events INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_tel_sessions_last ON telemetry_sessions(last_at);
+`,
+  },
+];

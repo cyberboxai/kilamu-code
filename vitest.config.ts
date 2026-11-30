@@ -8,6 +8,8 @@ export default defineConfig({
     exclude: process.platform === 'win32' ? ['tests/benchmarks/**', 'node_modules/**'] : ['node_modules/**'],
     environment: 'node',
     testTimeout: 30_000,
+    // Setup hooks run `kilamu init` and create SQLite databases, which take as long as tests under full-suite load.
+    hookTimeout: 30_000,
     pool: 'forks',
     setupFiles: ['tests/setup.ts'],
   },

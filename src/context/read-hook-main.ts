@@ -9,10 +9,12 @@ import { readStdin } from '../cli/args.ts';
 import { Logger } from '../core/log.ts';
 import { projectPaths, type ProjectPaths } from '../core/paths.ts';
 import { isInitialized } from '../core/trust.ts';
+import { observeHook } from '../observability/session-telemetry/observe.ts';
 import { openRuntime } from '../runtime.ts';
 import { ReadTracker } from './dedup.ts';
 import { recordReadPayload } from './read-hook.ts';
 
+const started = performance.now();
 let trusted: ProjectPaths | null = null;
 try {
   const raw = await readStdin(4 * 1024 * 1024);
@@ -25,7 +27,15 @@ try {
       trusted = paths;
       const rt = openRuntime({ root });
       try {
-        if (rt.config.context.trackReads) recordReadPayload(payload, rt.paths.root, new ReadTracker(rt.db));
+        if (rt.config.context.trackReads) {
+          let ok = false;
+          try {
+            recordReadPayload(payload, rt.paths.root, new ReadTracker(rt.db));
+            ok = true;
+          } finally {
+            observeHook(rt, 'track-read', payload, ok, performance.now() - started);
+          }
+        }
       } finally {
         rt.close();
       }

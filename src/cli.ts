@@ -31,6 +31,7 @@ Executions   execution list|cancel · recover [--force] · report · cost
 Knowledge    index [--rebuild] · search <q> · symbols <name> · impact <term> · coverage · context "<q>" [--budget N] [--content]
 Context      compress --source "<cmd>" (stdin) · artifact put|show|list|rm
 Memory       memory add|list|search|show|validate|invalidate|promote|check|export
+Telemetry    telemetry [show|sessions|reset|prune] [--session id] (local session counters behind the HUD)
 Other        checks · tools [--class c] · usage · export <dir> · import <memory.json> · cleanup [--dry-run] · version`;
 
 type Handler = (app: App, argv: string[]) => CommandResult | Promise<CommandResult>;
@@ -188,6 +189,7 @@ export async function main(argv: string[]): Promise<number> {
     if (cmd === 'doctor') return emit(await doctor(rest), json);
     if (cmd === 'init') return emit(await init(rest), json);
     if (cmd === 'config') return emit((await import('./cli/config-command.ts')).cmdConfig(findProjectRoot(), rest), json);
+    if (cmd === 'telemetry') return emit((await import('./cli/telemetry-command.ts')).cmdTelemetry(findProjectRoot(), rest), json);
     const load = Object.hasOwn(WITH_APP, cmd) ? WITH_APP[cmd] : undefined;
     if (!load) {
       process.stderr.write(`kilamu: unknown command "${cmd}"\n\n${HELP}\n`);

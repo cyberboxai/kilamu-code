@@ -4,6 +4,7 @@ import { Logger } from '../core/log.ts';
 import { projectPaths } from '../core/paths.ts';
 import { fenceUntrusted } from '../core/redact.ts';
 import { compactionInstructions, orientation, reconcileExecution, type ReconcileReport } from '../execution/recovery.ts';
+import { observeHook } from '../observability/session-telemetry/observe.ts';
 import { readStdin } from './args.ts';
 import { hookPrelude, parsePayload, projectRoot, type HookOutcome, type Payload } from './hook-gate.ts';
 
@@ -191,13 +192,33 @@ export async function runHook(event: string, rawInput?: string, opts: { preludeD
   const root = projectRoot(payload);
   const paths = projectPaths(root);
   let app: CoreApp | null = null;
+  const started = performance.now();
+  let out: HookOutcome | null = null;
   try {
     app = CoreApp.open(root);
-    return await handler(app, payload);
+    out = await handler(app, payload);
+    return out;
   } catch (e) {
     new Logger(paths.logsDir, 'hook').error('hook.failed', { event, error: (e as Error).message.slice(0, 300) });
     return { exitCode: 0 };
   } finally {
+    if (app) {
+      // Session telemetry: this hook's execution, plus the platform event for the events only this
+      // handler receives (the async telemetry hook is not registered on them, so nothing is counted twice).
+      // A completion the verification gate blocked (exit 2) did not happen, so it is not recorded as one.
+      // Guarded separately: telemetry must never change the outcome computed above.
+      try {
+        const platform = PLATFORM_EVENTS[event];
+        // What Claude Code actually got: a handler that threw returned exit 0, so its completion went through.
+        const happened = platform !== undefined && !(event === 'task-completed' && (out?.exitCode ?? 0) !== 0);
+        observeHook(app.rt, event, payload, out !== null, performance.now() - started, happened ? { platform: true, fallbackEvent: platform, prune: event === 'session-start' } : {});
+      } catch {
+        // observeHook never throws; this guards future changes
+      }
+    }
     app?.close();
   }
 }
+
+/** Kilamu hook events whose platform event session telemetry records here (CLI name → Claude Code name). */
+const PLATFORM_EVENTS: Record<string, string> = { 'session-start': 'SessionStart', 'session-end': 'SessionEnd', 'task-completed': 'TaskCompleted' };

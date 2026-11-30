@@ -55,6 +55,16 @@ export interface KilamuConfig {
      */
     sessionStart: boolean;
   };
+  telemetry: {
+    /**
+     * Record session telemetry (tool calls, skills, MCP, subagents, teammates, Kilamu hooks) from
+     * Claude Code hook events into the local database for the HUD (docs/SESSION_TELEMETRY.md).
+     * Local only; tool inputs and outputs are never stored (a failed call keeps a redacted one-line error summary).
+     */
+    enabled: boolean;
+    /** Telemetry of sessions with no activity for this many days is deleted at session start. */
+    retentionDays: number;
+  };
 }
 
 export const DEFAULT_CONFIG: KilamuConfig = {
@@ -97,6 +107,10 @@ export const DEFAULT_CONFIG: KilamuConfig = {
   },
   hints: {
     sessionStart: true,
+  },
+  telemetry: {
+    enabled: true,
+    retentionDays: 30,
   },
 };
 
@@ -143,6 +157,7 @@ function validate(c: KilamuConfig): KilamuConfig {
     ['context.compressThresholdChars', c.context.compressThresholdChars, 1_000, 10_000_000],
     ['verification.defaultTimeoutSec', c.verification.defaultTimeoutSec, 1, 7_200],
     ['indexing.maxFiles', c.indexing.maxFiles, 1, 1_000_000],
+    ['telemetry.retentionDays', c.telemetry.retentionDays, 1, 3_650],
   ];
   for (const [k, v, min, max] of ranges) {
     if (!Number.isFinite(v) || v < min || v > max) throw new KilamuError('CONFIG_INVALID', `${k} must be within ${min}..${max}`);
