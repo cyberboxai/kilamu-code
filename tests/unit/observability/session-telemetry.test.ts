@@ -275,6 +275,20 @@ describe('session isolation, resume and retention', () => {
     expect(store.snapshot('s1').tools.calls).toBe(1);
   });
 
+  it('retention keeps usage samples of active sessions, even old ones, and drops idle sessions\' samples', () => {
+    const now = Date.now();
+    const old = new Date(now - 40 * 86_400_000).toISOString();
+    const ins = tdb.prepare("INSERT INTO usage_samples(session_id, source, label, input_tokens, recorded_at) VALUES(?, 'statusline', 'MEASURED', 1, ?)");
+    ins.run('active', old); // base sample of a long-running execution
+    ins.run('active', new Date(now).toISOString());
+    ins.run('idle', old);
+    store.recordAll(collectFromPayload({ ...tool('t1'), session_id: 'active' }));
+    store.recordAll(collectFromPayload({ ...tool('t2'), session_id: 'idle' }, undefined, old));
+    store.prune(30, now);
+    const left = tdb.prepare('SELECT session_id, COUNT(*) AS n FROM usage_samples GROUP BY session_id').all() as Array<{ session_id: string; n: number }>;
+    expect(left).toEqual([{ session_id: 'active', n: 2 }]);
+  });
+
   it('prunes at most once per interval', () => {
     const now = Date.now();
     expect(store.pruneIfDue(30, now)).toEqual({ sessions: 0, events: 0 });

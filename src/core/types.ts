@@ -9,8 +9,12 @@
 // Metric honesty labels (directive §3.6, §12.5)
 // ---------------------------------------------------------------------------
 
-/** Every reported number carries one of these labels. */
-export type MetricLabel = 'MEASURED' | 'ESTIMATED' | 'UNAVAILABLE';
+/**
+ * Every reported number carries one of these labels. PLATFORM_REPORTED: Claude Code's own value from the
+ * statusline input, shown as given (Kilamu did not measure it, and some of it, like cost, is itself an
+ * estimate by Claude Code). It is never written to the database.
+ */
+export type MetricLabel = 'MEASURED' | 'ESTIMATED' | 'UNAVAILABLE' | 'PLATFORM_REPORTED';
 
 export interface LabeledValue<T = number> {
   value: T | null;
@@ -356,7 +360,7 @@ export interface ArtifactSink {
   put(content: string, meta: { kind: ArtifactRef['kind']; source: string; executionId?: string; taskId?: string }): ArtifactRef;
 }
 
-/** Everything the statusline HUD renders. Built by observability/hud-state, rendered by observability/statusline. */
+/** Kilamu execution state for the HUD (the `execution` part feeds observability/hud/layout.ts; built by cli/statusline.ts). */
 export interface HudState {
   execution: null | {
     id: string;

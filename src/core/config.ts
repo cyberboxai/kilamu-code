@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { writeFileAtomic } from './fsx.ts';
 import { KilamuError } from './errors.ts';
 import type { ModelAlias, TaskClass } from './types.ts';
-import type { ProjectPaths } from './paths.ts';
+import { userConfigDir, type ProjectPaths } from './paths.ts';
+import { join } from 'node:path';
 
 /**
  * Project configuration lives in .kilamu/config.json. Defaults favour safe,
@@ -65,6 +66,47 @@ export interface KilamuConfig {
     /** Telemetry of sessions with no activity for this many days is deleted at session start. */
     retentionDays: number;
   };
+  /** Kilamu HUD (statusline). Also settable per user in <user config dir>/config.json (docs/HUD.md). */
+  hud: HudConfig;
+}
+
+export const HUD_PRESETS = ['minimal', 'focused', 'full'] as const;
+export const GLYPH_SETTINGS = ['auto', 'emoji', 'unicode', 'ascii'] as const;
+
+export interface HudConfig {
+  /** Statusline layout. `kilamu hud show` also offers analytics and verbose views. */
+  preset: (typeof HUD_PRESETS)[number];
+  /** Counter and bar glyphs: auto-detected, or forced. */
+  glyphs: (typeof GLYPH_SETTINGS)[number];
+  /** ANSI colours (NO_COLOR always disables them). */
+  colors: boolean;
+  /** Seconds a git probe result is reused; 0 probes on every refresh. */
+  gitTtlSec: number;
+  /**
+   * Written as `statusLine.refreshInterval` by `kilamu statusline install`; 0 leaves refreshing to Claude
+   * Code's events (which pause while subagents run). Each refresh starts one Node process.
+   */
+  refreshIntervalSec: number;
+  show: {
+    kilamuVersion: boolean;
+    claudeVersion: boolean;
+    git: boolean;
+    model: boolean;
+    effort: boolean;
+    context: boolean;
+    usageLimits: boolean;
+    sessionDuration: boolean;
+    cost: boolean;
+    cacheMetrics: boolean;
+    toolCalls: boolean;
+    skills: boolean;
+    mcp: boolean;
+    subagents: boolean;
+    teams: boolean;
+    hooks: boolean;
+    agents: boolean;
+    taskProgress: boolean;
+  };
 }
 
 export const DEFAULT_CONFIG: KilamuConfig = {
@@ -112,6 +154,18 @@ export const DEFAULT_CONFIG: KilamuConfig = {
     enabled: true,
     retentionDays: 30,
   },
+  hud: {
+    preset: 'focused',
+    glyphs: 'auto',
+    colors: true,
+    gitTtlSec: 5,
+    refreshIntervalSec: 15,
+    show: {
+      kilamuVersion: true, claudeVersion: true, git: true, model: true, effort: true, context: true, usageLimits: true,
+      sessionDuration: true, cost: true, cacheMetrics: true, toolCalls: true, skills: true, mcp: true, subagents: true,
+      teams: true, hooks: true, agents: true, taskProgress: true,
+    },
+  },
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -158,15 +212,71 @@ function validate(c: KilamuConfig): KilamuConfig {
     ['verification.defaultTimeoutSec', c.verification.defaultTimeoutSec, 1, 7_200],
     ['indexing.maxFiles', c.indexing.maxFiles, 1, 1_000_000],
     ['telemetry.retentionDays', c.telemetry.retentionDays, 1, 3_650],
+    ['hud.gitTtlSec', c.hud.gitTtlSec, 0, 3_600],
+    ['hud.refreshIntervalSec', c.hud.refreshIntervalSec, 0, 3_600],
   ];
   for (const [k, v, min, max] of ranges) {
     if (!Number.isFinite(v) || v < min || v > max) throw new KilamuError('CONFIG_INVALID', `${k} must be within ${min}..${max}`);
   }
+  validateHud(c.hud);
   if (!(c.memory.promotionConfidence >= 0 && c.memory.promotionConfidence <= 1)) throw new KilamuError('CONFIG_INVALID', 'memory.promotionConfidence must be within 0..1');
   for (const [k, v] of Object.entries(c.models)) {
     if (!['haiku', 'sonnet', 'opus', 'fable', 'inherit'].includes(v)) throw new KilamuError('CONFIG_INVALID', `models.${k} invalid: ${v}`);
   }
   return c;
+}
+
+function validateHud(h: HudConfig): void {
+  if (!(HUD_PRESETS as readonly string[]).includes(h.preset)) throw new KilamuError('CONFIG_INVALID', `hud.preset must be one of ${HUD_PRESETS.join(', ')}`);
+  if (!(GLYPH_SETTINGS as readonly string[]).includes(h.glyphs)) throw new KilamuError('CONFIG_INVALID', `hud.glyphs must be one of ${GLYPH_SETTINGS.join(', ')}`);
+  for (const [k, v] of [['hud.gitTtlSec', h.gitTtlSec], ['hud.refreshIntervalSec', h.refreshIntervalSec]] as const) {
+    if (!Number.isInteger(v) || v < 0 || v > 3_600) throw new KilamuError('CONFIG_INVALID', `${k} must be an integer 0..3600`);
+  }
+}
+
+/** User-scope settings file (HUD preferences that apply in every project). */
+export function userConfigFile(): string {
+  return join(userConfigDir(), 'config.json');
+}
+
+/** Sections a user-scope config.json may set; everything else stays per project. */
+export const USER_SCOPE_SECTIONS = ['hud'] as const;
+
+function readRawObject(file: string): Record<string, unknown> | null {
+  if (!existsSync(file)) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new KilamuError('CONFIG_INVALID', `Cannot parse ${file}: ${(e as Error).message}`);
+  }
+  if (!isPlainObject(raw)) throw new KilamuError('CONFIG_INVALID', `${file} must be an object`);
+  return raw;
+}
+
+/**
+ * HUD settings: defaults, then the user-scope file, then the project's own `hud` keys (when the project
+ * is initialised; pass null otherwise). Each layer is validated; an invalid one throws CONFIG_INVALID.
+ */
+export function resolveHudConfig(paths: ProjectPaths | null): HudConfig {
+  let hud = structuredClone(DEFAULT_CONFIG.hud) as unknown as Record<string, unknown>;
+  const user = readRawObject(userConfigFile());
+  if (user) {
+    for (const k of Object.keys(user)) {
+      if (k !== 'version' && !(USER_SCOPE_SECTIONS as readonly string[]).includes(k)) throw new KilamuError('CONFIG_INVALID', `Unknown user config key: ${JSON.stringify(k.slice(0, 80))} (only ${USER_SCOPE_SECTIONS.join(', ')})`);
+    }
+    if (user.hud !== undefined) {
+      if (!isPlainObject(user.hud)) throw new KilamuError('CONFIG_INVALID', 'user config hud must be an object');
+      hud = merge(hud, user.hud, 'hud.');
+    }
+  }
+  const project = paths ? readRawObject(paths.configFile) : null;
+  if (project?.hud !== undefined) {
+    if (!isPlainObject(project.hud)) throw new KilamuError('CONFIG_INVALID', 'Config key hud must be an object');
+    hud = merge(hud, project.hud, 'hud.');
+  }
+  validateHud(hud as unknown as HudConfig);
+  return hud as unknown as HudConfig;
 }
 
 export function loadConfig(paths: ProjectPaths): KilamuConfig {

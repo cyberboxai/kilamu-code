@@ -12,7 +12,7 @@ Optimise **resource cost per verified task**. A workflow that uses fewer tokens 
 `cost.total_cost_usd` is computed client-side at list price. On subscription plans it is **not your bill**, and Kilamu says so in every cost report.
 
 ## Usage tracking
-The optional HUD statusline records one sample per refresh into `usage_samples`, throttled: a sample is skipped when nothing changed and the previous one is under 5 s old. Execution usage is the session delta between the first sample at or after the execution's start and the latest sample. Tokens spent before that first sample are not counted, and the report notes this.
+The optional HUD statusline records one sample per refresh into `usage_samples` in `.kilamu/state/telemetry.db` (moved out of `execution.db` because each write there cost 1–1.5 s of fsync; ADR-020), throttled: a sample is skipped when nothing changed and the previous one is under 5 s old. Execution usage is the session delta between the first sample at or after the execution's start and the latest sample. Tokens spent before that first sample are not counted, and the report notes this. Because the samples live in the expendable telemetry database, a quarantined or deleted `telemetry.db` restarts this count: the budget stop is best-effort after such a reset.
 
 ## Budgets (`src/cost/policy.ts`, all ESTIMATED)
 | Component | Constant |

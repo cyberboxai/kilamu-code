@@ -68,11 +68,11 @@ const WITH_APP: Record<string, () => Promise<Handler>> = {
 async function doctor(argv: string[]): Promise<CommandResult> {
   parse(argv, {});
   const root = findProjectRoot();
-  const [{ collectCapabilities, renderDoctor }, { statuslineDiagnostic }, { storageDiagnostics }, App] = await Promise.all([
+  const [{ collectCapabilities, renderDoctor }, { statuslineDiagnostic, hudConfigDiagnostic }, { storageDiagnostics }, App] = await Promise.all([
     doctorModule(), import('./cli/statusline.ts'), dataCommands(), loadApp(),
   ]);
   const caps = await collectCapabilities(root);
-  const extra = [statuslineDiagnostic(root)];
+  const extra = [statuslineDiagnostic(root), hudConfigDiagnostic(root)];
   const paths = projectPaths(root);
   if (isInitialized(paths)) {
     const app = App.open(root);

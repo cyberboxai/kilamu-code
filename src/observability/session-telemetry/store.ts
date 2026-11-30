@@ -88,7 +88,7 @@ export interface TelemetrySnapshot {
   subagents: LifecycleCounter & { avgDurationMs: number | null; recent: SubagentInfo[] };
   teammates: { total: number; active: number; idle: number; teams: number; recent: Array<{ name: string; state: string; team: string | null }> };
   tasks: LifecycleCounter;
-  hooks: Counter & { registered: number; last: string | null };
+  hooks: Counter & { registered: number; last: string | null; ids: string[] };
 }
 
 export interface RecentEvent {
@@ -308,6 +308,7 @@ export class TelemetryStore {
       .prepare("SELECT * FROM telemetry_resources WHERE session_id = ? AND kind = 'teammate' ORDER BY last_at DESC LIMIT 10")
       .all(sessionId) as unknown as ResourceRow[];
     const sess = this.db.prepare('SELECT * FROM telemetry_sessions WHERE session_id = ?').get(sessionId) as SessionRow | undefined;
+    const hookIds = (this.db.prepare("SELECT resource_id FROM telemetry_resources WHERE session_id = ? AND kind = 'hook' ORDER BY resource_id").all(sessionId) as Array<{ resource_id: string }>).map((r) => r.resource_id);
     const tool = k('tool');
     const lifecycle = (r: KindRow): LifecycleCounter => ({ total: r.n, active: r.running, completed: r.completed, failed: r.failed });
     return {
@@ -338,7 +339,7 @@ export class TelemetryStore {
         }),
       },
       tasks: lifecycle(k('task')),
-      hooks: { unique: k('hook').n, calls: k('hook').calls ?? 0, failed: k('hook').failures ?? 0, registered: KILAMU_HOOK_IDS.length, last: last.get('hook') ?? null },
+      hooks: { unique: k('hook').n, calls: k('hook').calls ?? 0, failed: k('hook').failures ?? 0, registered: KILAMU_HOOK_IDS.length, last: last.get('hook') ?? null, ids: hookIds },
     };
   }
 
@@ -389,6 +390,11 @@ export class TelemetryStore {
       const sessions = (this.db.prepare(`SELECT COUNT(*) AS n FROM (${idle})`).get(cutoff) as { n: number }).n;
       let events = Number(this.db.prepare(`DELETE FROM telemetry_events WHERE session_id IN (${idle})`).run(cutoff).changes);
       this.db.prepare(`DELETE FROM telemetry_resources WHERE session_id IN (${idle})`).run(cutoff);
+      // Statusline usage samples share the retention policy: whole idle sessions only, so an old but still
+      // active execution keeps the base sample its budget is measured from.
+      this.db.prepare(`DELETE FROM usage_samples WHERE session_id IN (${idle})`).run(cutoff);
+      this.db.prepare(`DELETE FROM usage_samples WHERE session_id NOT IN (SELECT session_id FROM telemetry_sessions)
+        AND session_id NOT IN (SELECT session_id FROM usage_samples WHERE recorded_at >= ?)`).run(cutoff);
       this.db.prepare('DELETE FROM telemetry_sessions WHERE last_at < ?').run(cutoff);
       const big = this.db.prepare('SELECT session_id FROM telemetry_sessions WHERE events > ?').all(MAX_EVENTS_PER_SESSION) as Array<{ session_id: string }>;
       for (const { session_id: sid } of big) {
