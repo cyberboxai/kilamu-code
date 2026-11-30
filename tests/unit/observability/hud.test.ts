@@ -210,7 +210,8 @@ describe('data source matrix', () => {
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
     const { renderSourcesTable, METRIC_SOURCES } = await import('../../../src/observability/hud/sources.ts');
-    const doc = readFileSync(resolve(import.meta.dirname, '..', '..', '..', 'docs', 'STATUSLINE_DATA_SOURCES.md'), 'utf8');
+    // Windows checkouts may convert line endings to CRLF.
+    const doc = readFileSync(resolve(import.meta.dirname, '..', '..', '..', 'docs', 'STATUSLINE_DATA_SOURCES.md'), 'utf8').replace(/\r\n/g, '\n');
     const m = /<!-- BEGIN METRIC SOURCES \(generated\) -->\n([\s\S]*?)\n<!-- END METRIC SOURCES -->/.exec(doc);
     expect(m?.[1]).toBe(renderSourcesTable());
     expect(METRIC_SOURCES.every((s) => s.source && s.label)).toBe(true);
