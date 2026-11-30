@@ -142,6 +142,8 @@ describe('call graph re-review regressions', () => {
       'symbol:src/sig.ts#factory -> symbol:src/sig.ts#tail @26', 'symbol:src/sig.ts#parse -> symbol:src/sig.ts#tail @3',
       'symbol:src/sig.ts#run -> symbol:src/sig.ts#parse @13',
     ]));
+  });
+
   it('divisions that look like regex starts do not swallow a trailing comment (regex-literal review)', () => {
     const ok = (rel: string, lines: string[]) => ts.extract(rel, [...lines, ''].join('\n'));
     // `i++ / 2` then `//`: the comment must stay a comment (its b() is not a call, its backtick opens nothing).
