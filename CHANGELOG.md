@@ -4,6 +4,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **HUD documentation.** README section with output rendered by the implementation (sample statusline payload, test hook events), `docs/HUD_TROUBLESHOOTING.md`, and updates to PROGRESS, KNOWN_ISSUES, ARCHITECTURE, PLATFORM_RESEARCH, PLATFORM_COMPATIBILITY and TESTING. Verified live on 2026-11-30 in an interactive Claude Code 2.1.332 session: session telemetry from the async hooks, and the `KILAMU_SESSION_ID` export through `CLAUDE_ENV_FILE`.
 - **Terminal Intelligence and `kilamu hud`.**
   - `kilamu hud show` is a boxed session dashboard (views full, analytics and verbose) with a computed system status. `kilamu hud watch` redraws it live.
   - `kilamu hud log [--follow]` is a structured activity log built from telemetry and Kilamu's own events: plan, verification, execution status, agents, tools, skills, compaction. It supports verbosity levels quiet, normal, verbose and debug. Successful tool calls are grouped and failures are never hidden.

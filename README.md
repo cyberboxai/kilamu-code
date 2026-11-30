@@ -58,15 +58,84 @@ Then, inside a project:
 
 This runs `kilamu doctor` and `kilamu init`. `init` creates `.kilamu/`, which carries its own `.gitignore` so it is never committed. Kilamu never edits your project files, your `.gitignore` or your Claude Code settings during setup.
 
-Optional HUD:
+## Kilamu HUD
+
+A statusline that shows what the session is doing, plus a dashboard and an activity log. Every value comes from Claude Code's statusline input, git, Kilamu's local session telemetry or its execution database; a value that is not available is hidden or shown as `n/a`, never estimated.
 
 ```bash
-kilamu statusline install --scope project --dry-run   # preview
-kilamu statusline install --scope project             # writes .claude/settings.local.json
-kilamu statusline uninstall --scope project           # restores what was there before
+kilamu hud setup --dry-run      # preview (same as kilamu statusline install)
+kilamu hud setup                # project scope; --scope user for every project
+kilamu hud uninstall            # restores what was there before
 ```
 
-If you already have a statusline, install refuses to replace it unless you pass `--force`. A backup is always kept. The statusline runs an update-safe shim in `~/.config/kilamu-code/`, so it keeps working after plugin updates.
+Setup refuses to replace an existing statusline unless you pass `--force`, and always keeps a backup. The statusline runs an update-safe shim in `~/.config/kilamu-code/`.
+
+**Statusline** (`focused` preset, rendered by the implementation from a sample statusline payload and test hook events; counters appear in projects where `kilamu init` ran):
+
+```text
+[KILAMU v0.1.0] | branch:main | CC v2.1.332
+Model: Opus 5.5 | effort:high | thinking:on
+5h:[███░░░░░]36%(2h24m) | 7d:[██████░░]81%(2d10h)
+session:49m | ctx:[███░░░░░░░]25% 50K/200K | ~$0.42 | cache:91%
+🔧4 | fail:1 | SKL:1 | MCP:0 | 🤖1 | SUB:1 | HOOK:4/12
+```
+
+`minimal`: `[KILAMU v0.1.0] | Opus 5.5 | ctx:25% | branch:main`. `full` adds token, counter and agent detail. Switch with `kilamu hud preset minimal|focused|full [--scope user]`.
+
+| Shown | Meaning |
+|---|---|
+| `[KILAMU v…]` / `CC v…` | Installed Kilamu Code version / Claude Code version |
+| `effort:` `thinking:` | Claude Code's reasoning effort and extended thinking |
+| `5h:` `7d:` | Share of your usage window consumed, and time to reset (claude.ai subscribers only) |
+| `ctx:` | Context window used, tokens used / window size |
+| `~$` | Claude Code's own cost estimate (not an invoice) |
+| `🔧` `fail:` | Tool calls this session (main thread and subagents), and failures |
+| `SKL:` `MCP:` | Distinct skills used, distinct MCP servers called |
+| `🤖` `SUB:` | Subagents running now, subagents spawned this session |
+| `TEAM:` | Teammates active / seen (Agent Teams) |
+| `HOOK:` | Distinct Kilamu hooks that ran / enabled |
+| `exec:` `TASK:` `AGT:` | Active Kilamu execution, verified / total tasks, Kilamu tasks running |
+
+Every other segment (`Model:`, `branch:`/`wt:`, `fast:`, `session:`, `cache:`, `blocked:`, `budget:`) and its source is listed in [docs/STATUSLINE_DATA_SOURCES.md](docs/STATUSLINE_DATA_SOURCES.md).
+
+**Dashboard**: `kilamu hud show` (`--view analytics|verbose`; `kilamu hud watch` keeps it live in a second terminal):
+
+```text
+╭──────────────────────────── KILAMU CODE ─────────────────────────────╮
+│ Version: 0.1.0   Claude Code: v2.1.332                               │
+│ Model: Opus 5.5   Effort: HIGH                                       │
+├──────────────────────────────────────────────────────────────────────┤
+│ USAGE                                                                │
+│ 5h    [████░░░░░░]  36%  reset 2h24m                                 │
+│ 7d    [████████░░]  81%  reset 2d10h                                 │
+│ CONTEXT                                                              │
+│ [███░░░░░░░] 25%   50K / 200K                                        │
+├──────────────────────────────────────────────────────────────────────┤
+│ CURRENT SESSION                                                      │
+│ Tools: 4   Successful: 3   Failed: 1                                 │
+│ Subagents: 1 active / 1 spawned   Teammates: 0 seen                  │
+├──────────────────────────────────────────────────────────────────────┤
+│ SYSTEM STATUS: WARNING  (7d usage 81%)                               │
+╰──────────────────────────────────────────────────────────────────────╯
+```
+(abridged, same session as the statusline above; the full view is in [docs/TERMINAL_EXPERIENCE.md](docs/TERMINAL_EXPERIENCE.md))
+
+**Activity log**: `kilamu hud log` (`--follow`, `--verbosity quiet|normal|verbose|debug`):
+
+```text
+[14:43:51] [SESSION] started (startup)
+[14:43:53] [TOOLS] Bash failed: npm test exited 1
+[14:43:54] [AGENT] Explore started
+[14:43:55] [SKILL] kilamu-code:orchestrate completed
+```
+
+At session start Kilamu sends a one-line banner through Claude Code's hook `systemMessage` (`kilamu hud verbosity quiet` silences it, except for recovery notices). Ask in plain language too: the `/kilamu-code:hud` skill handles "show the Kilamu dashboard", "show active agents", "switch the HUD to minimal".
+
+**Configuration.** `hud.*` and `terminal.*` settings, per project (`kilamu config set hud.preset full`) or for every project in `~/.config/kilamu-code/config.json`. See [docs/HUD.md](docs/HUD.md) and [docs/VERBOSITY_CONFIGURATION.md](docs/VERBOSITY_CONFIGURATION.md).
+
+**Accuracy limits.** Counters come from Claude Code hooks in initialised projects and count only what was observed: configured (unused) MCP servers, skills that were never invoked, native team creation and other plugins' hooks are not observable, so they are not shown. Usage windows exist only for subscribers. Claude Code's fields in the dashboard are as of the last statusline refresh. Telemetry stays local and never contains tool inputs or outputs, except a redacted one-line error summary for failed calls. Sources of every value: [docs/STATUSLINE_DATA_SOURCES.md](docs/STATUSLINE_DATA_SOURCES.md); how counting works: [docs/SESSION_TELEMETRY.md](docs/SESSION_TELEMETRY.md); problems: [docs/HUD_TROUBLESHOOTING.md](docs/HUD_TROUBLESHOOTING.md).
+
+**Platforms.** Linux and macOS; Windows through Git Bash (as Claude Code runs hooks there), with ASCII glyphs on the legacy console. Terminal multiplexers are supported (no emoji inside tmux/screen by default). Requires Node ≥ 22.18. Each statusline refresh starts a Node process (about 0.8 s wall time on the development machine); no model calls and no network.
 
 ## Use
 
@@ -110,6 +179,8 @@ skills/ agents/ hooks/  ──Bash──►  kilamu CLI  ──►  orchestrator
 | [ORCHESTRATION](docs/ORCHESTRATION.md) | Planning, mode selection, scheduling |
 | [CONTEXT_ENGINE](docs/CONTEXT_ENGINE.md) · [KNOWLEDGE_GRAPH](docs/KNOWLEDGE_GRAPH.md) · [MEMORY](docs/MEMORY.md) | Context, index, memory |
 | [COST_ENGINE](docs/COST_ENGINE.md) | Metrics, budgets, benchmark method |
+| [HUD](docs/HUD.md) · [TERMINAL_EXPERIENCE](docs/TERMINAL_EXPERIENCE.md) · [VERBOSITY_CONFIGURATION](docs/VERBOSITY_CONFIGURATION.md) | Statusline, dashboard, activity log, settings |
+| [SESSION_TELEMETRY](docs/SESSION_TELEMETRY.md) · [STATUSLINE_DATA_SOURCES](docs/STATUSLINE_DATA_SOURCES.md) · [HUD_TROUBLESHOOTING](docs/HUD_TROUBLESHOOTING.md) | What is measured, from where, and fixing problems |
 | [PERSISTENCE](docs/PERSISTENCE.md) | Schema, recovery, migrations |
 | [SECURITY](SECURITY.md) · [TESTING](docs/TESTING.md) | Threat model; test strategy |
 | [TECHNICAL_DECISIONS](docs/TECHNICAL_DECISIONS.md) · [RISK_REGISTER](docs/RISK_REGISTER.md) · [KNOWN_ISSUES](KNOWN_ISSUES.md) | ADRs, risks, limitations |

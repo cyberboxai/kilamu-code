@@ -14,6 +14,7 @@ claude plugin validate .
 | Unit | `tests/unit/<module>/` | Each module in isolation. Temporary projects through `tests/helpers/tmp.ts`. Never the repository's own `.kilamu/`. |
 | Integration | `tests/unit/execution/recovery.test.ts`, `tests/unit/knowledge/indexer.test.ts`, `tests/unit/context/pack.test.ts` and the verification engine tests | Store ↔ checkpoints ↔ git, indexer ↔ DB ↔ query, pack ↔ knowledge ↔ memory, verification ↔ artifacts ↔ runs |
 | E2E | `tests/e2e/cli-workflow.test.ts` | The real `bin/kilamu` launcher driving a throwaway git project through doctor, init, index (secret not indexed), plan, next, a failed verification with retry, VERIFIED, report, the TaskCompleted gate, interruption recovery, compression and artifact range reads, the statusline, and pre-compact |
+| HUD & telemetry | `tests/unit/observability/{session-telemetry,hud,dashboard,terminal-logger}.test.ts`, `tests/e2e/{session-telemetry,hud-statusline,hud-command}.test.ts` | Dedup, out-of-order and concurrent hook processes, session isolation, retention, corruption recovery, trust boundaries; statusline presets, wrapping, sanitising, config layering, git trust; dashboard, log verbosity and scoping, banner, `kilamu hud` commands; the metric-source doc matches the code |
 | Live | Manual: `claude -p --plugin-dir . …` | The plugin loads, the SessionStart orientation is injected, and `kilamu` is on the Bash PATH (see PROGRESS.md) |
 
 ## Directive E2E scenarios (§22) and coverage

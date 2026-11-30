@@ -15,7 +15,7 @@ kilamu statusline uninstall --scope project           # restore what was there b
 
 If a statusline is already configured, install refuses to replace it unless you pass `--force`. A backup is always kept and `uninstall` restores it. The settings point at a shim in `~/.config/kilamu-code/` that follows plugin updates.
 
-Install also writes `statusLine.refreshInterval` from `hud.refreshIntervalSec` (default 15 s). Claude Code refreshes the statusline after each assistant message, but those refreshes pause while subagents run; the timer keeps the counters live then. Each refresh starts one Node process (about 0.8 s CPU on the development machine), so the default is a compromise. Set it to 0 to rely on Claude Code's events only, then re-run install with `--force`.
+Install also writes `statusLine.refreshInterval` from `hud.refreshIntervalSec` (default 15 s). Claude Code refreshes the statusline after each assistant message, but those refreshes pause while subagents run; the timer keeps the counters live then. Each refresh starts one Node process (about 0.8 s wall time, roughly 1 s CPU, on the development machine), so the default is a compromise. Set it to 0 to rely on Claude Code's events only, then re-run install with `--force`.
 
 ## Commands
 
@@ -47,7 +47,7 @@ The `/kilamu-code:hud` skill maps requests such as "show the Kilamu dashboard", 
 Model: Opus 5.5 | effort:high | thinking:on
 5h:[███░░░░░]36%(2h25m) | 7d:[████████]100%(2d11h)
 session:8h14m | ctx:[███░░░░░░░]25% 50K/200K | ~$0.42 | cache:91%
-🔧213 | fail:6 | SKL:4 | MCP:3 | 🤖1 | SUB:5 | HOOK:8/14
+🔧213 | fail:6 | SKL:4 | MCP:3 | 🤖1 | SUB:5 | HOOK:8/12
 exec:Implement authentication | TASK:2/4 | AGT:1 | blocked:1 | budget:64%
 ```
 
@@ -72,7 +72,7 @@ Lines appear only when they have content: no `5h`/`7d` line without rate-limit d
 | `🤖1` (`active:1`) | Subagents running now |
 | `SUB:5` | Subagents spawned this session |
 | `TEAM:1/2` | Teammates active / seen (only once a teammate was observed) |
-| `HOOK:8/14` | Distinct Kilamu hooks that ran / registered |
+| `HOOK:8/12` | Distinct Kilamu hooks that ran / enabled by your config (12 by default; read tracking and output compression are opt-in) |
 | `TASK:2/4` | Kilamu execution tasks verified / total |
 | `AGT:1` | Kilamu execution tasks running now |
 | `budget:64%` | Share of the execution's token budget left |
@@ -120,3 +120,5 @@ No model calls, no network. Per refresh: Claude Code's JSON is parsed; git is pr
 ## Git and untrusted repositories
 
 `git status` honours the repository's own configuration, including filter drivers that run commands. So the full probe (one `git status --porcelain=v2 --branch --untracked-files=no`, cached `gitTtlSec`, untracked files not scanned) runs only in the repository of a project where you ran `kilamu init`, and only when the session's directory is inside that project and not inside a nested repository. Everywhere else the HUD reads the branch name from `.git/HEAD` without starting git, and shows no changed-file or ahead/behind counts.
+
+Problems: [HUD_TROUBLESHOOTING.md](HUD_TROUBLESHOOTING.md).

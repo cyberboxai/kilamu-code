@@ -40,4 +40,4 @@ The banner is independent of `hints.sessionStart`, which only controls the skill
 - **glyphs**: `auto`, `emoji`, `unicode` or `ascii` for the dashboard and log (see [HUD.md](HUD.md) for detection).
 - **groupRepeated**: summarise runs of successful tool calls within 30 s into one line (never in `debug`; failures are never grouped).
 
-There is no switch to turn off redaction: secrets are always redacted, and tool inputs and outputs are never recorded in the first place.
+There is no switch to turn off redaction: secrets are always redacted, and tool inputs and outputs are never recorded in the first place (failed calls keep only a redacted one-line error summary).
