@@ -121,10 +121,10 @@ export async function buildHudModel(payload: unknown, nowMs = Date.now()): Promi
   };
   if (!initialized) return { model, hud };
   // Loaded only here: the statusline also runs in every uninitialised project, which needs none of it.
-  const [{ CoreApp }, { openTelemetryDb }, { SESSION_ID }, { TelemetryStore }, { UsageStore }, { scopeHooksToConfig }] = await Promise.all([
+  const [{ CoreApp }, { openTelemetryDb }, { SESSION_ID }, { TelemetryStore }, { UsageStore }, { scopeHooksToConfig }, { saveNativeSnapshot }] = await Promise.all([
     import('../core-app.ts'), import('../observability/session-telemetry/db.ts'),
     import('../observability/session-telemetry/schema.ts'), import('../observability/session-telemetry/store.ts'),
-    import('../cost/usage.ts'), import('../observability/session-telemetry/observe.ts'),
+    import('../cost/usage.ts'), import('../observability/session-telemetry/observe.ts'), import('../observability/hud/native-store.ts'),
   ]);
   // Each source fails on its own: a locked or corrupt telemetry.db must not hide the execution, and the
   // statusline never waits long for a lock (it runs on every refresh; the next one will catch up).
@@ -135,6 +135,7 @@ export async function buildHudModel(payload: unknown, nowMs = Date.now()): Promi
     tdb = openTelemetryDb(paths, { busyTimeoutMs: 250 });
     usage = new UsageStore(tdb);
     sample = usage.recordStatusline(payload);
+    if (native.sessionId && SESSION_ID.test(native.sessionId)) saveNativeSnapshot(tdb, native.sessionId, native, nowMs); // for `kilamu hud show`
   } catch {
     // usage and counters stay unavailable this refresh
   }

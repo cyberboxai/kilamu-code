@@ -17,6 +17,9 @@ import { detectTeams } from '../observability/doctor.ts';
 import { commandPolicyError, getRun, latestRun, renderReport } from '../verification/engine.ts';
 import { flag, int, list, parse, parseSub, pos, readStdin, req, str } from './args.ts';
 import type { CommandResult } from './output.ts';
+import { openTelemetryDb } from '../observability/session-telemetry/db.ts';
+import { scopeHooksToConfig } from '../observability/session-telemetry/observe.ts';
+import { TelemetryStore } from '../observability/session-telemetry/store.ts';
 
 const STALE_MS = 30 * 60_000;
 
@@ -334,7 +337,34 @@ export function cmdReport(app: App, argv: string[]): CommandResult {
   lines.push('', renderCostReport(cost));
   if (usage !== null) lines.push(`Tokens across all sessions linked to this execution: ${formatTokens(usage)} (MEASURED)`);
   if (attestedOnly) lines.push(`Note: ${attestedOnly} task(s) were VERIFIED only through attestations (human/reviewer judgement), not machine checks.`);
+  const activity = sessionActivity(app, ex.sessionId ?? app.lastSeenSessionId, app.executions.sessionsFor(ex.id).length);
+  if (activity) lines.push('', activity.text);
   const final = ex.status === 'COMPLETED' ? (s.cancelled ? `PARTIAL — ${s.verified} VERIFIED, ${s.cancelled} CANCELLED` : 'VERIFIED') : ex.status;
   lines.push('', `FINAL STATUS: ${final}`);
-  return { data: { summary: s, cost, measuredTokens: usage }, text: lines.join('\n') };
+  return { data: { summary: s, cost, measuredTokens: usage, sessionActivity: activity?.data ?? null }, text: lines.join('\n') };
+}
+
+/**
+ * Session activity behind an execution report (session telemetry, MEASURED): what Claude Code did in the
+ * session the execution ran in. Null when telemetry is off or nothing was recorded for that session.
+ */
+function sessionActivity(app: App, sessionId: string | null, linkedSessions: number): { text: string; data: unknown } | null {
+  if (!sessionId || !app.rt.config.telemetry.enabled) return null;
+  let db: ReturnType<typeof openTelemetryDb> | null = null;
+  try {
+    db = openTelemetryDb(app.rt.paths);
+    const t = new TelemetryStore(db).snapshot(sessionId);
+    if (!t.session) return null;
+    scopeHooksToConfig(t.hooks, app.rt.config);
+    const text = [
+      `Session activity (MEASURED from hooks, session ${sessionId}${linkedSessions > 1 ? `; ${linkedSessions - 1} other linked session(s) not included` : ''}):`,
+      `  tools ${t.tools.calls} (${t.tools.failed} failed) · skills ${t.skills.unique} · MCP servers ${t.mcp.servers} (${t.mcp.calls} calls)`,
+      `  subagents ${t.subagents.total} spawned (${t.subagents.active} still running) · teammates ${t.teammates.total} · Kilamu hooks ${t.hooks.unique}/${t.hooks.registered}`,
+    ].join('\n');
+    return { text, data: { sessionId, tools: t.tools, skills: t.skills, mcp: t.mcp, subagents: { total: t.subagents.total, active: t.subagents.active }, teammates: t.teammates.total, hooks: t.hooks } };
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
 }

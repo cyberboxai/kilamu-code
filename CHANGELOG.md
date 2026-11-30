@@ -4,6 +4,15 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Terminal Intelligence and `kilamu hud`.**
+  - `kilamu hud show` is a boxed session dashboard (views full, analytics and verbose) with a computed system status. `kilamu hud watch` redraws it live.
+  - `kilamu hud log [--follow]` is a structured activity log built from telemetry and Kilamu's own events: plan, verification, execution status, agents, tools, skills, compaction. It supports verbosity levels quiet, normal, verbose and debug. Successful tool calls are grouped and failures are never hidden.
+  - `kilamu hud preset|verbosity [--scope user]`, `diagnostics`, `reset`, `setup` and `uninstall`.
+  - A session banner via Claude Code's `systemMessage` on startup and resume, per `terminal.verbosity`. It is shown even with `hints.sessionStart` off: that setting controls what the model is told, not the banner. `kilamu hud verbosity quiet` silences the banner.
+  - `kilamu report` adds the session activity measured by telemetry.
+  - New `terminal.*` settings, user-scope or per project, and a `/kilamu-code:hud` skill.
+  - The statusline keeps each session's last parsed input in `telemetry.db` (migration v3) so the dashboard can show it.
+  - Documentation: `docs/TERMINAL_EXPERIENCE.md` and `docs/VERBOSITY_CONFIGURATION.md`.
 - **Kilamu HUD (statusline rewrite).** Presets `minimal`, `focused` (default) and `full`. Each shows:
   - the installed Kilamu version and the Claude Code version, separately;
   - git branch, changed files and ahead/behind, from one cached git probe;

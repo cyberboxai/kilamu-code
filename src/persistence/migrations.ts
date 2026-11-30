@@ -365,4 +365,17 @@ CREATE TABLE usage_samples (
 CREATE INDEX idx_usage_session ON usage_samples(session_id, id);
 `,
   },
+  {
+    version: 3,
+    name: 'statusline-snapshots',
+    // The last statusline input Claude Code gave each session, parsed and validated (never the raw JSON),
+    // so `kilamu hud show` can display model, effort, context and usage limits outside the statusline.
+    sql: `
+CREATE TABLE statusline_snapshots (
+  session_id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  native_json TEXT NOT NULL
+);
+`,
+  },
 ];

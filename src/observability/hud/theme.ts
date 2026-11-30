@@ -90,7 +90,7 @@ const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u206
  * whatever its source, so an objective or a branch name cannot inject terminal sequences.
  */
 export function displaySafe(s: string): string {
-  return s.replace(UNSAFE, ' ').replace(/ {2,}/g, ' ');
+  return s.replace(UNSAFE, ' ');
 }
 
 const ZERO_WIDTH = /^[\p{Mn}\p{Me}\u200b-\u200d\ufe0e\ufe0f]$/u;

@@ -225,10 +225,10 @@ describe('hardening (PR2 review)', () => {
   });
 
   it('never prints control sequences or line breaks from execution text', () => {
-    const evil = 'fix\u001b]0;pwned\u0007 bug\u001b[2J\nsecond\u009bline‮';
+    const evil = 'fix\u001b]0;pwned\u0007 bug\u001b[2J\nsecond\u009bline\u202e';
     for (const preset of ['focused', 'full'] as const) {
       const out = renderHud(model({ execution: execution(evil) }), opts({ preset }));
-      expect(out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f‮]/);
+      expect(out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/);
       expect(out.split('\n').filter((l) => l.includes('second'))).toHaveLength(1);
       expect(out).toContain('exec:fix ]0;pwned bug [2J second'); // sanitised, then clipped
     }

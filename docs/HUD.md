@@ -17,6 +17,21 @@ If a statusline is already configured, install refuses to replace it unless you 
 
 Install also writes `statusLine.refreshInterval` from `hud.refreshIntervalSec` (default 15 s). Claude Code refreshes the statusline after each assistant message, but those refreshes pause while subagents run; the timer keeps the counters live then. Each refresh starts one Node process (about 0.8 s CPU on the development machine), so the default is a compromise. Set it to 0 to rely on Claude Code's events only, then re-run install with `--force`.
 
+## Commands
+
+```text
+kilamu hud show [--view full|analytics|verbose]   session dashboard (docs/TERMINAL_EXPERIENCE.md)
+kilamu hud watch [--interval S]                   live dashboard for a second terminal
+kilamu hud log [--follow] [--verbosity …]         activity log
+kilamu hud preset minimal|focused|full [--scope user]
+kilamu hud verbosity quiet|normal|verbose|debug [--scope user]
+kilamu hud diagnostics                            is the HUD working, and why not
+kilamu hud reset --yes                            clear this session's counters
+kilamu hud setup | uninstall                      = kilamu statusline install | uninstall
+```
+
+The `/kilamu-code:hud` skill maps requests such as "show the Kilamu dashboard", "show active agents" or "switch the HUD to minimal" to these commands.
+
 ## Presets
 
 **minimal**: one line.
