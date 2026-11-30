@@ -103,8 +103,10 @@ export function lineAt(starts: number[], offset: number): number {
  * Blank comments (and, in `skeleton`, string contents) in C-family source while
  * preserving offsets and newlines. Single/double-quoted strings end at a newline
  * so an unbalanced quote (e.g. a Rust lifetime) only desyncs one line.
+ * With `regexLiterals` (JS/TS), a regex literal is skipped like a string, so a quote or
+ * backtick inside one (`/[`'"]/`) does not open a string that swallows the rest of the file.
  */
-export function stripCLike(text: string, opts: { backtickStrings?: boolean; rustLifetimes?: boolean; templateInterpolation?: boolean } = {}): { code: string; skeleton: string } {
+export function stripCLike(text: string, opts: { backtickStrings?: boolean; rustLifetimes?: boolean; templateInterpolation?: boolean; regexLiterals?: boolean } = {}): { code: string; skeleton: string } {
   const code: string[] = [];
   const skel: string[] = [];
   const special = /[/'"`]/g;
@@ -131,6 +133,8 @@ export function stripCLike(text: string, opts: { backtickStrings?: boolean; rust
     } else if (ch === '"' || ch === "'" || (ch === '`' && opts.backtickStrings)) {
       end = stringEnd(text, at, ch, opts.templateInterpolation === true);
       isString = true;
+    } else if (ch === '/' && opts.regexLiterals && regexAllowedAt(text, at) && (end = regexEnd(text, at)) !== -1) {
+      isString = true; // a regex literal: kept in code, its body blanked in the skeleton like a string's
     } else {
       pos = at + 1;
       continue;
@@ -169,6 +173,25 @@ function stringEnd(text: string, start: number, quote: string, interpolation = f
 
 /** Chars after which a `/` starts a regex literal rather than a division. */
 const REGEX_PRECEDER = /[(,=:[!&|?{};+\-*%<>~^]/;
+/** Keywords after which a `/` starts a regex literal (`return /x/`). */
+const REGEX_KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+
+/**
+ * Whether the `/` at `at` (not a comment) opens a regex literal: the previous significant token
+ * cannot end an expression. `</` stays a JSX closing tag.
+ */
+function regexAllowedAt(text: string, at: number): boolean {
+  if (text[at - 1] === '<') return false;
+  let j = at - 1;
+  while (j >= 0 && /\s/.test(text[j]!)) j--;
+  if (j < 0) return true;
+  const c = text[j]!;
+  if (REGEX_PRECEDER.test(c)) return true;
+  let k = j;
+  while (k >= 0 && /[A-Za-z]/.test(text[k]!)) k--;
+  if (k === j || (k >= 0 && /[\w$.]/.test(text[k]!))) return false; // not a whole keyword (`x.return`, `$in`)
+  return REGEX_KEYWORDS.has(text.slice(k + 1, j + 1));
+}
 
 /**
  * Exclusive end of a `${…}` body starting at `from` (just after `${`), skipping strings and

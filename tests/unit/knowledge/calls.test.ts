@@ -104,6 +104,24 @@ describe('call graph re-review regressions', () => {
     expect(calls(v)).toEqual(['symbol:src/v.ts#b -> symbol:src/v.ts#a @5']);
   });
 
+  it('a top-level regex literal with a quote or backtick does not open a string (php.ts lost every call)', () => {
+    const r = ts.extract('src/r.ts', [
+      "const unquote = (s: string): string => s.replace(/`/g, '');",
+      'const quotes = /[\'"]/;',
+      'export function a(s: string) { return /x\\/y/.test(s) ? b(s) : unquote(s); }',
+      'function b(s: string) { return a(s) / 2 / 3; }',
+      'function c(x: number) { const half = x / 2; return typeof x / 1 + b(String(half)); }',
+      'export function View() { return <p>see</p>; }',
+      'function d() { return a("1"); }',
+      '',
+    ].join('\n'));
+    expect(calls(r)).toEqual([
+      'symbol:src/r.ts#a -> symbol:src/r.ts#b @3', 'symbol:src/r.ts#a -> symbol:src/r.ts#unquote @3',
+      'symbol:src/r.ts#b -> symbol:src/r.ts#a @4', 'symbol:src/r.ts#c -> symbol:src/r.ts#b @5', 'symbol:src/r.ts#d -> symbol:src/r.ts#a @7',
+    ]);
+    expect(r.symbols.find((x) => x.name === 'd')).toMatchObject({ lineStart: 7, lineEnd: 7 });
+  });
+
   it('R1: Kotlin backtick identifiers are not templates', () => {
     const r = jvm.extract('src/test/kotlin/GreeterTest.kt', ['class GreeterTest {', '  fun `handles ${ open brace`() {}', '}', 'class Other {', '  fun run() {}', '}', ''].join('\n'));
     expect(r.symbols.find((x) => x.name === 'GreeterTest')).toMatchObject({ lineStart: 1, lineEnd: 3 });
