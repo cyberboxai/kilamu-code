@@ -104,7 +104,7 @@ export function lineAt(starts: number[], offset: number): number {
  * preserving offsets and newlines. Single/double-quoted strings end at a newline
  * so an unbalanced quote (e.g. a Rust lifetime) only desyncs one line.
  * With `regexLiterals` (JS/TS), a regex literal is skipped like a string, so a quote or
- * backtick inside one (`/[`'"]/`) does not open a string that swallows the rest of the file.
+ * backtick inside one (``/[`'"]/``) does not open a string that swallows the rest of the file.
  */
 export function stripCLike(text: string, opts: { backtickStrings?: boolean; rustLifetimes?: boolean; templateInterpolation?: boolean; regexLiterals?: boolean } = {}): { code: string; skeleton: string } {
   const code: string[] = [];
@@ -133,7 +133,8 @@ export function stripCLike(text: string, opts: { backtickStrings?: boolean; rust
     } else if (ch === '"' || ch === "'" || (ch === '`' && opts.backtickStrings)) {
       end = stringEnd(text, at, ch, opts.templateInterpolation === true);
       isString = true;
-    } else if (ch === '/' && opts.regexLiterals && regexAllowedAt(text, at) && (end = regexEnd(text, at)) !== -1) {
+    } else if (ch === '/' && opts.regexLiterals && regexAllowedAt(text, at) && (end = regexEnd(text, at, MAX_REGEX_SCAN)) !== -1 && text[end] !== '/' && text[end] !== '*') {
+      // A closing `/` that starts `//` or `/*` was a comment, not the end of a regex: a division after all.
       isString = true; // a regex literal: kept in code, its body blanked in the skeleton like a string's
     } else {
       pos = at + 1;
@@ -173,23 +174,32 @@ function stringEnd(text: string, start: number, quote: string, interpolation = f
 
 /** Chars after which a `/` starts a regex literal rather than a division. */
 const REGEX_PRECEDER = /[(,=:[!&|?{};+\-*%<>~^]/;
-/** Keywords after which a `/` starts a regex literal (`return /x/`). */
-const REGEX_KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+/** Keywords after which a `/` starts a regex literal (`return /x/`). `of` is left out: it is more often a variable name. */
+const REGEX_KEYWORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+/** Longest regex literal looked for, so a line of unclosed `/[` stays linear (top level and inside `${}`). */
+const MAX_REGEX_SCAN = 512;
 
 /**
  * Whether the `/` at `at` (not a comment) opens a regex literal: the previous significant token
  * cannot end an expression. `</` stays a JSX closing tag.
  */
 function regexAllowedAt(text: string, at: number): boolean {
-  if (text[at - 1] === '<') return false;
+  if (text[at - 1] === '<' || text[at + 1] === '>') return false; // JSX `</tag>` and `/>`
   let j = at - 1;
   while (j >= 0 && /\s/.test(text[j]!)) j--;
   if (j < 0) return true;
   const c = text[j]!;
+  if ((c === '+' || c === '-') && text[j - 1] === c) return false; // postfix `i++ / n`
+  if (c === '!' && j > 0 && /[\w$)\]]/.test(text[j - 1]!)) return isKeywordBefore(text, j - 1); // TS non-null `x! / y`; `return!/x/` stays a regex
   if (REGEX_PRECEDER.test(c)) return true;
+  return isKeywordBefore(text, j);
+}
+
+/** Whether the text ending at `j` (inclusive) is a whole keyword after which a regex may start. */
+function isKeywordBefore(text: string, j: number): boolean {
   let k = j;
   while (k >= 0 && /[A-Za-z]/.test(text[k]!)) k--;
-  if (k === j || (k >= 0 && /[\w$.]/.test(text[k]!))) return false; // not a whole keyword (`x.return`, `$in`)
+  if (k === j || (k >= 0 && /[\w$.#]/.test(text[k]!))) return false; // not a whole keyword (`x.return`, `$in`, `#of`)
   return REGEX_KEYWORDS.has(text.slice(k + 1, j + 1));
 }
 
@@ -210,7 +220,7 @@ function interpolationEnd(text: string, from: number): number {
       if (ch !== '`' && text[end - 1] !== ch) return -1; // ended at a newline: not a string after all
       j = end - 1;
     } else if (ch === '/' && REGEX_PRECEDER.test(prev) && text[j + 1] !== '/' && text[j + 1] !== '*') {
-      const end = regexEnd(text, j);
+      const end = regexEnd(text, j, MAX_REGEX_SCAN);
       if (end !== -1) j = end - 1;
     }
     if (!/\s/.test(ch)) prev = ch;
@@ -218,10 +228,11 @@ function interpolationEnd(text: string, from: number): number {
   return -1;
 }
 
-/** Exclusive end of a regex literal opening at `start` (same line, character classes honoured); -1 if none. */
-function regexEnd(text: string, start: number): number {
+/** Exclusive end of a regex literal opening at `start` (same line, character classes honoured, at most `max` chars); -1 if none. */
+function regexEnd(text: string, start: number, max = Infinity): number {
   let inClass = false;
-  for (let j = start + 1; j < text.length; j++) {
+  const limit = Math.min(text.length, start + 1 + max);
+  for (let j = start + 1; j < limit; j++) {
     const ch = text[j];
     if (ch === '\\') j++;
     else if (ch === '\n') return -1;
