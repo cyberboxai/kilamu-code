@@ -1,10 +1,13 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterAll } from 'vitest';
 
-// Isolate the user-scope trust/policy directory per test worker so tests
-// never read or write the developer's real ~/.config/kilamu-code.
-process.env.KILAMU_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'kilamu-cfg-'));
+// Isolate the user-scope trust/policy directory per test file so tests
+// never read or write the developer's real ~/.config/kilamu-code. Removed after each test file.
+const configHome = mkdtempSync(join(tmpdir(), 'kilamu-cfg-'));
+process.env.KILAMU_CONFIG_HOME = configHome;
+afterAll(() => rmSync(configHome, { recursive: true, force: true }));
 delete process.env.KILAMU_DATA_DIR;
 delete process.env.KILAMU_PROJECT_DIR;
 
