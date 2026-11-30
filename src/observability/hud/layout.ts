@@ -77,11 +77,11 @@ interface Seg {
 }
 
 /** Every segment is sanitised here, so no source (objective, branch, model name, ...) can print control sequences. */
-const seg = (text: string, tone: Tone = 'plain'): Seg => ({ text: displaySafe(text), tone });
+const seg = (text: string, tone: Tone = 'plain'): Seg => ({ text: displaySafe(text).replace(/ {2,}/g, ' '), tone });
 const SEP = ' | ';
 
 function clip(s: string, max: number, g: Glyphs): string {
-  return clipWidth(displaySafe(s), max, g.ellipsis);
+  return clipWidth(displaySafe(s).replace(/ {2,}/g, ' '), max, g.ellipsis);
 }
 
 // ------------------------------------------------------------------ segments

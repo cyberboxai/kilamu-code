@@ -231,6 +231,14 @@ export class ExecutionStore {
     });
   }
 
+  /** Executions this Claude Code session created or worked on (for session-scoped views). */
+  executionsForSession(sessionId: string): string[] {
+    const rows = this.db
+      .prepare('SELECT execution_id AS id FROM execution_sessions WHERE session_id = ? UNION SELECT id FROM executions WHERE session_id = ?')
+      .all(sessionId, sessionId) as Array<{ id: string }>;
+    return rows.map((r) => r.id);
+  }
+
   sessionsFor(executionId: string): Array<{ sessionId: string; firstSeen: string }> {
     const rows = this.db.prepare('SELECT session_id, first_seen FROM execution_sessions WHERE execution_id = ? ORDER BY first_seen, session_id').all(executionId) as Array<{ session_id: string; first_seen: string }>;
     return rows.map((r) => ({ sessionId: r.session_id, firstSeen: r.first_seen }));

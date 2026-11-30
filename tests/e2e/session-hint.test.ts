@@ -50,7 +50,9 @@ describe('SessionStart engagement hint', { timeout: 120_000 }, () => {
     expect(k(['config', 'set', 'hints.sessionStart', 'false']).code).toBe(0);
     const r = sessionStart('s2');
     expect(r.code).toBe(0);
-    expect(r.out).toBe('');
+    const out = JSON.parse(r.out) as { hookSpecificOutput?: unknown; systemMessage?: string };
+    expect(out.hookSpecificOutput).toBeUndefined(); // nothing for the model
+    expect(out.systemMessage).toMatch(/^Kilamu Code v/); // the user still sees the banner
     expect(k(['config', 'set', 'hints.sessionStart', '"no"']).code).not.toBe(0);
   });
 

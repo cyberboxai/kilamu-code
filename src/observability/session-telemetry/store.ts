@@ -266,6 +266,12 @@ export class TelemetryStore {
       .run(e.sessionId, e.at, e.at, s.ended ? e.at : null, s.ended ?? null, starts, resumes, s.compacted ? 1 : 0, began, began);
   }
 
+  /** One session's row, or null. */
+  sessionInfo(sessionId: string): { sessionId: string; firstAt: string; lastAt: string; events: number; endedAt: string | null } | null {
+    const r = this.db.prepare('SELECT * FROM telemetry_sessions WHERE session_id = ?').get(sessionId) as SessionRow | undefined;
+    return r ? { sessionId: r.session_id, firstAt: r.first_at, lastAt: r.last_at, events: r.events, endedAt: r.ended_at } : null;
+  }
+
   /** Has this session recorded anything? */
   hasSession(sessionId: string): boolean {
     return this.db.prepare('SELECT 1 FROM telemetry_sessions WHERE session_id = ?').get(sessionId) !== undefined;
@@ -343,10 +349,21 @@ export class TelemetryStore {
     };
   }
 
-  /** Most recent ledger events of a session, oldest first (terminal log / `kilamu hud log`). */
-  recentEvents(sessionId: string, limit: number, afterId = 0): RecentEvent[] {
+  /**
+   * Most recent ledger events of a session, oldest first (terminal log / `kilamu hud log`). `hide` drops
+   * routine events in the query, before the limit applies, so a busy session's quieter views are not cut
+   * short by events they would not show: `routine` hides successful tool/MCP calls, hook runs and idle
+   * teammates (normal); `lifecycle` keeps only session start/end and compaction (quiet); `hooks` hides only
+   * hook runs (verbose); `none` hides nothing (debug).
+   */
+  recentEvents(sessionId: string, limit: number, afterId = 0, hide: 'none' | 'hooks' | 'routine' | 'lifecycle' = 'none'): RecentEvent[] {
+    const filter = hide === 'lifecycle'
+      ? " AND event IN ('session_started', 'session_ended', 'compaction_completed')"
+      : hide === 'routine'
+      ? " AND event NOT IN ('hook_executed', 'teammate_idle') AND NOT (event = 'tool_completed' AND category IN ('tool', 'mcp'))"
+      : hide === 'hooks' ? " AND event <> 'hook_executed'" : '';
     const rows = this.db
-      .prepare('SELECT * FROM telemetry_events WHERE session_id = ? AND id > ? ORDER BY id DESC LIMIT ?')
+      .prepare(`SELECT * FROM telemetry_events WHERE session_id = ? AND id > ?${filter} ORDER BY id DESC LIMIT ?`)
       .all(sessionId, afterId, Math.max(1, Math.min(10_000, Math.floor(limit)))) as Array<Record<string, unknown>>;
     return rows.reverse().map((r) => ({
       id: r.id as number,
@@ -373,6 +390,7 @@ export class TelemetryStore {
       const n = Number(this.db.prepare('DELETE FROM telemetry_events WHERE session_id = ?').run(sessionId).changes);
       this.db.prepare('DELETE FROM telemetry_resources WHERE session_id = ?').run(sessionId);
       this.db.prepare('DELETE FROM telemetry_sessions WHERE session_id = ?').run(sessionId);
+      this.db.prepare('DELETE FROM statusline_snapshots WHERE session_id = ?').run(sessionId);
       return n;
     });
   }
@@ -395,6 +413,7 @@ export class TelemetryStore {
       this.db.prepare(`DELETE FROM usage_samples WHERE session_id IN (${idle})`).run(cutoff);
       this.db.prepare(`DELETE FROM usage_samples WHERE session_id NOT IN (SELECT session_id FROM telemetry_sessions)
         AND session_id NOT IN (SELECT session_id FROM usage_samples WHERE recorded_at >= ?)`).run(cutoff);
+      this.db.prepare(`DELETE FROM statusline_snapshots WHERE session_id IN (${idle}) OR at < ?`).run(cutoff, now - retentionDays * 86_400_000);
       this.db.prepare('DELETE FROM telemetry_sessions WHERE last_at < ?').run(cutoff);
       const big = this.db.prepare('SELECT session_id FROM telemetry_sessions WHERE events > ?').all(MAX_EVENTS_PER_SESSION) as Array<{ session_id: string }>;
       for (const { session_id: sid } of big) {

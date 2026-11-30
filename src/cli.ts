@@ -31,6 +31,7 @@ Executions   execution list|cancel · recover [--force] · report · cost
 Knowledge    index [--rebuild] · search <q> · symbols <name> · impact <term> · coverage · context "<q>" [--budget N] [--content]
 Context      compress --source "<cmd>" (stdin) · artifact put|show|list|rm
 Memory       memory add|list|search|show|validate|invalidate|promote|check|export
+HUD          hud show|watch|log|preset|verbosity|diagnostics|reset|setup|uninstall (dashboard, activity log, settings)
 Telemetry    telemetry [show|sessions|reset|prune] [--session id] (local session counters behind the HUD)
 Other        checks · tools [--class c] · usage · export <dir> · import <memory.json> · cleanup [--dry-run] · version`;
 
@@ -189,6 +190,7 @@ export async function main(argv: string[]): Promise<number> {
     if (cmd === 'doctor') return emit(await doctor(rest), json);
     if (cmd === 'init') return emit(await init(rest), json);
     if (cmd === 'config') return emit((await import('./cli/config-command.ts')).cmdConfig(findProjectRoot(), rest), json);
+    if (cmd === 'hud') return emit(await (await import('./cli/hud-command.ts')).cmdHud(findProjectRoot(), rest), json);
     if (cmd === 'telemetry') return emit((await import('./cli/telemetry-command.ts')).cmdTelemetry(findProjectRoot(), rest), json);
     const load = Object.hasOwn(WITH_APP, cmd) ? WITH_APP[cmd] : undefined;
     if (!load) {

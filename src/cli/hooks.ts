@@ -4,7 +4,10 @@ import { Logger } from '../core/log.ts';
 import { projectPaths } from '../core/paths.ts';
 import { fenceUntrusted } from '../core/redact.ts';
 import { compactionInstructions, orientation, reconcileExecution, type ReconcileReport } from '../execution/recovery.ts';
-import { observeHook } from '../observability/session-telemetry/observe.ts';
+import { resolveHudConfig, resolveTerminalConfig } from '../core/config.ts';
+import { kilamuVersion } from '../observability/hud/model.ts';
+import { activeHookIds, observeHook } from '../observability/session-telemetry/observe.ts';
+import { sessionBanner } from '../observability/terminal-logger/session-banner.ts';
 import { readStdin } from './args.ts';
 import { hookPrelude, parsePayload, projectRoot, type HookOutcome, type Payload } from './hook-gate.ts';
 
@@ -52,10 +55,40 @@ export const ENGAGEMENT_HINT =
   'execution and only reports work done after `kilamu verify`. For a failing test or error, use `kilamu-code:investigate`; ' +
   'for "what is affected if X changes", use `kilamu-code:understand-codebase`. Skip Kilamu for small single-file edits.';
 
-const additionalContext = (text: string): HookOutcome => ({
-  stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }),
-  exitCode: 0,
-});
+/**
+ * SessionStart output: `additionalContext` for the model (the hint or the execution orientation) and
+ * `systemMessage` for the user (the Kilamu banner, per `terminal.verbosity`; see session-banner.ts).
+ * The banner never changes what the model is told, and a failure building it only drops the banner.
+ */
+async function sessionOutput(app: CoreApp, source: string, context: string | null, reconciled: number): Promise<HookOutcome> {
+  let banner: string | null = null;
+  try {
+    const paths = app.rt.paths;
+    const verbosity = resolveTerminalConfig(paths).verbosity;
+    const ex = app.executions.activeExecution();
+    const sum = ex ? app.executions.summary(ex.id) : null;
+    const detailed = verbosity === 'verbose' || verbosity === 'debug';
+    // Loaded only for the detailed banner: it pulls in the statusline module.
+    const installed = detailed ? (await import('./statusline.ts')).statuslineDiagnostic(paths.root).status === 'ok' : true;
+    banner = sessionBanner({
+      source, verbosity, version: kilamuVersion(),
+      telemetry: app.rt.config.telemetry.enabled ? 'on' : 'off', hooks: activeHookIds(app.rt.config).length,
+      preset: resolveHudConfig(paths).preset, statuslineInstalled: installed,
+      execution: ex && sum ? {
+        objective: ex.objective, verified: sum.verified, total: sum.total, blocked: sum.blocked.length,
+        running: sum.tasks.filter((t) => t.status === 'RUNNING' || t.status === 'VERIFYING').length,
+      } : null,
+      reconciled,
+    });
+  } catch {
+    // no banner this time
+  }
+  if (!context && !banner) return { exitCode: 0 };
+  const out: Record<string, unknown> = {};
+  if (context) out.hookSpecificOutput = { hookEventName: 'SessionStart', additionalContext: context };
+  if (banner) out.systemMessage = banner;
+  return { stdout: JSON.stringify(out), exitCode: 0 };
+}
 
 export async function sessionStart(app: CoreApp, p: Payload): Promise<HookOutcome> {
   const sid = s(p.session_id);
@@ -67,9 +100,9 @@ export async function sessionStart(app: CoreApp, p: Payload): Promise<HookOutcom
   const source = s(p.source) ?? 'startup';
   const active = app.executions.listExecutions({ status: 'ACTIVE', limit: 10 });
   if (!active.length) {
-    if (!app.rt.config.hints.sessionStart) return { exitCode: 0 };
+    if (!app.rt.config.hints.sessionStart) return sessionOutput(app, source, null, 0);
     app.events.emit('hook.session_start', { source, hint: true }, {});
-    return additionalContext(ENGAGEMENT_HINT);
+    return sessionOutput(app, source, ENGAGEMENT_HINT, 0);
   }
   // New process (startup/resume): agents from the previous process are gone → reconcile.
   // compact/clear/fork keep the process; only re-orient.
@@ -88,7 +121,7 @@ export async function sessionStart(app: CoreApp, p: Payload): Promise<HookOutcom
   let text = orientation(app.executions.summary(active[0]!.id), recon);
   if (active.length > 1) text += `\n(${active.length - 1} other ACTIVE execution(s): kilamu execution list)`;
   app.events.emit('hook.session_start', { source, reconciled: recon?.reconciled.length ?? 0 }, { executionId: active[0]!.id });
-  return additionalContext(text);
+  return sessionOutput(app, source, text, recon?.reconciled.length ?? 0);
 }
 
 export function preCompact(app: CoreApp, p: Payload): HookOutcome {

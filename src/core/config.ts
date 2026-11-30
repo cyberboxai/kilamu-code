@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { writeFileAtomic } from './fsx.ts';
 import { KilamuError } from './errors.ts';
 import type { ModelAlias, TaskClass } from './types.ts';
@@ -68,6 +68,19 @@ export interface KilamuConfig {
   };
   /** Kilamu HUD (statusline). Also settable per user in <user config dir>/config.json (docs/HUD.md). */
   hud: HudConfig;
+  /** Terminal Intelligence: session messages and `kilamu hud log` (docs/VERBOSITY_CONFIGURATION.md). Also user-scope. */
+  terminal: TerminalConfig;
+}
+
+export const VERBOSITY_LEVELS = ['quiet', 'normal', 'verbose', 'debug'] as const;
+
+export interface TerminalConfig {
+  verbosity: (typeof VERBOSITY_LEVELS)[number];
+  timestamps: boolean;
+  colors: boolean;
+  glyphs: (typeof GLYPH_SETTINGS)[number];
+  /** Summarise runs of repeated tool calls into one line. */
+  groupRepeated: boolean;
 }
 
 export const HUD_PRESETS = ['minimal', 'focused', 'full'] as const;
@@ -166,6 +179,13 @@ export const DEFAULT_CONFIG: KilamuConfig = {
       teams: true, hooks: true, agents: true, taskProgress: true,
     },
   },
+  terminal: {
+    verbosity: 'normal',
+    timestamps: true,
+    colors: true,
+    glyphs: 'auto',
+    groupRepeated: true,
+  },
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -219,6 +239,7 @@ function validate(c: KilamuConfig): KilamuConfig {
     if (!Number.isFinite(v) || v < min || v > max) throw new KilamuError('CONFIG_INVALID', `${k} must be within ${min}..${max}`);
   }
   validateHud(c.hud);
+  validateTerminal(c.terminal);
   if (!(c.memory.promotionConfidence >= 0 && c.memory.promotionConfidence <= 1)) throw new KilamuError('CONFIG_INVALID', 'memory.promotionConfidence must be within 0..1');
   for (const [k, v] of Object.entries(c.models)) {
     if (!['haiku', 'sonnet', 'opus', 'fable', 'inherit'].includes(v)) throw new KilamuError('CONFIG_INVALID', `models.${k} invalid: ${v}`);
@@ -234,13 +255,18 @@ function validateHud(h: HudConfig): void {
   }
 }
 
+function validateTerminal(t: TerminalConfig): void {
+  if (!(VERBOSITY_LEVELS as readonly string[]).includes(t.verbosity)) throw new KilamuError('CONFIG_INVALID', `terminal.verbosity must be one of ${VERBOSITY_LEVELS.join(', ')}`);
+  if (!(GLYPH_SETTINGS as readonly string[]).includes(t.glyphs)) throw new KilamuError('CONFIG_INVALID', `terminal.glyphs must be one of ${GLYPH_SETTINGS.join(', ')}`);
+}
+
 /** User-scope settings file (HUD preferences that apply in every project). */
 export function userConfigFile(): string {
   return join(userConfigDir(), 'config.json');
 }
 
 /** Sections a user-scope config.json may set; everything else stays per project. */
-export const USER_SCOPE_SECTIONS = ['hud'] as const;
+export const USER_SCOPE_SECTIONS = ['hud', 'terminal'] as const;
 
 function readRawObject(file: string): Record<string, unknown> | null {
   if (!existsSync(file)) return null;
@@ -254,29 +280,83 @@ function readRawObject(file: string): Record<string, unknown> | null {
   return raw;
 }
 
+type UserSection = (typeof USER_SCOPE_SECTIONS)[number];
+
+function checkUserKeys(user: Record<string, unknown>): void {
+  for (const k of Object.keys(user)) {
+    if (k !== 'version' && !(USER_SCOPE_SECTIONS as readonly string[]).includes(k)) throw new KilamuError('CONFIG_INVALID', `Unknown user config key: ${JSON.stringify(k.slice(0, 80))} (only ${USER_SCOPE_SECTIONS.join(', ')})`);
+  }
+}
+
 /**
- * HUD settings: defaults, then the user-scope file, then the project's own `hud` keys (when the project
- * is initialised; pass null otherwise). Each layer is validated; an invalid one throws CONFIG_INVALID.
+ * A user-scopable section: defaults, then the user-scope file, then the project's own keys (when the
+ * project is initialised; pass null otherwise). Each layer is validated; an invalid one throws CONFIG_INVALID.
  */
-export function resolveHudConfig(paths: ProjectPaths | null): HudConfig {
-  let hud = structuredClone(DEFAULT_CONFIG.hud) as unknown as Record<string, unknown>;
+function resolveSection<K extends UserSection>(section: K, paths: ProjectPaths | null): KilamuConfig[K] {
+  let out = structuredClone(DEFAULT_CONFIG[section]) as unknown as Record<string, unknown>;
   const user = readRawObject(userConfigFile());
   if (user) {
-    for (const k of Object.keys(user)) {
-      if (k !== 'version' && !(USER_SCOPE_SECTIONS as readonly string[]).includes(k)) throw new KilamuError('CONFIG_INVALID', `Unknown user config key: ${JSON.stringify(k.slice(0, 80))} (only ${USER_SCOPE_SECTIONS.join(', ')})`);
-    }
-    if (user.hud !== undefined) {
-      if (!isPlainObject(user.hud)) throw new KilamuError('CONFIG_INVALID', 'user config hud must be an object');
-      hud = merge(hud, user.hud, 'hud.');
+    checkUserKeys(user);
+    if (user[section] !== undefined) {
+      if (!isPlainObject(user[section])) throw new KilamuError('CONFIG_INVALID', `user config ${section} must be an object`);
+      out = merge(out, user[section] as Record<string, unknown>, `${section}.`);
     }
   }
   const project = paths ? readRawObject(paths.configFile) : null;
-  if (project?.hud !== undefined) {
-    if (!isPlainObject(project.hud)) throw new KilamuError('CONFIG_INVALID', 'Config key hud must be an object');
-    hud = merge(hud, project.hud, 'hud.');
+  if (project?.[section] !== undefined) {
+    if (!isPlainObject(project[section])) throw new KilamuError('CONFIG_INVALID', `Config key ${section} must be an object`);
+    out = merge(out, project[section] as Record<string, unknown>, `${section}.`);
   }
-  validateHud(hud as unknown as HudConfig);
-  return hud as unknown as HudConfig;
+  if (section === 'hud') validateHud(out as unknown as HudConfig);
+  else validateTerminal(out as unknown as TerminalConfig);
+  return out as unknown as KilamuConfig[K];
+}
+
+/** HUD settings: defaults → user file → project (only when initialised). */
+export function resolveHudConfig(paths: ProjectPaths | null): HudConfig {
+  return resolveSection('hud', paths);
+}
+
+/** Terminal Intelligence settings: defaults → user file → project (only when initialised). */
+export function resolveTerminalConfig(paths: ProjectPaths | null): TerminalConfig {
+  return resolveSection('terminal', paths);
+}
+
+/**
+ * Set a dotted key in the user-scope config.json (only `hud.*` and `terminal.*`), validated before the
+ * atomic write. The file is private to the user (0600 in a 0700 directory).
+ */
+export function setUserConfigValue(dotted: string, rawValue: string): void {
+  const keys = dotted.split('.');
+  if (!(USER_SCOPE_SECTIONS as readonly string[]).includes(keys[0]!) || keys.length < 2) {
+    throw new KilamuError('CONFIG_INVALID', `Only ${USER_SCOPE_SECTIONS.map((x) => `${x}.*`).join(' and ')} can be set at user scope`);
+  }
+  if (keys.some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) throw new KilamuError('CONFIG_INVALID', 'Illegal key');
+  const file = userConfigFile();
+  const current = readRawObject(file) ?? { version: 1 };
+  checkUserKeys(current);
+  let value: unknown;
+  try {
+    value = JSON.parse(rawValue);
+  } catch {
+    value = rawValue;
+  }
+  let node = current;
+  for (const k of keys.slice(0, -1)) {
+    if (!isPlainObject(node[k])) node[k] = {};
+    node = node[k] as Record<string, unknown>;
+  }
+  node[keys[keys.length - 1]!] = value;
+  // Validate exactly what will be written, layered on the defaults.
+  for (const section of USER_SCOPE_SECTIONS) {
+    if (current[section] === undefined) continue;
+    if (!isPlainObject(current[section])) throw new KilamuError('CONFIG_INVALID', `${section} must be an object`);
+    const merged = merge(structuredClone(DEFAULT_CONFIG[section]) as unknown as Record<string, unknown>, current[section] as Record<string, unknown>, `${section}.`);
+    if (section === 'hud') validateHud(merged as unknown as HudConfig);
+    else validateTerminal(merged as unknown as TerminalConfig);
+  }
+  mkdirSync(userConfigDir(), { recursive: true, mode: 0o700 });
+  writeFileAtomic(file, `${JSON.stringify(current, null, 2)}\n`, { mode: 0o600, refuseSymlinkTarget: true });
 }
 
 export function loadConfig(paths: ProjectPaths): KilamuConfig {
