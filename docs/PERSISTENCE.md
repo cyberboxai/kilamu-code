@@ -26,7 +26,7 @@ State transitions run in `BEGIN IMMEDIATE` transactions, so parallel CLI process
 | artifacts | context | Content-addressed index of the files under `.kilamu/artifacts/` |
 | files, symbols, edges, chunks_fts | knowledge | Index, graph and FTS5 |
 | memory_items | memory | Validated knowledge |
-| usage_samples | cost | Statusline measurements |
+| usage_samples | cost | Statusline measurements. Legacy: new samples are written to `telemetry.db` (ADR-020). |
 | file_reads, tool_cache | context, tools | Duplicate-read tracking and deterministic result cache |
 | execution_sessions, session_ends (v2) | execution | Sessions linked to an execution (budget summed across them); ended sessions (recovery scoping) |
 

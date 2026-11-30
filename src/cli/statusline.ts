@@ -2,13 +2,18 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { copyFileExclusive, isSymlink, writeFileAtomic } from '../core/fsx.ts';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { CoreApp } from '../core-app.ts';
+import type { CoreApp } from '../core-app.ts';
 import { KilamuError } from '../core/errors.ts';
 import { parseJsonStrict, projectPaths, userConfigDir } from '../core/paths.ts';
 import { isInitialized } from '../core/trust.ts';
-import { measured, unavailable } from '../core/tokens.ts';
+import { DEFAULT_CONFIG, resolveHudConfig, type HudConfig } from '../core/config.ts';
+import type { ProjectPaths } from '../core/paths.ts';
 import type { HudState, UsageSample } from '../core/types.ts';
-import { parseStatuslinePayload, renderStatusline } from '../observability/statusline.ts';
+import { gitInfo, gitProbeAllowed, readHeadBranch } from '../observability/hud/git.ts';
+import { renderHud, type HudModel } from '../observability/hud/layout.ts';
+import { hudCacheDir, kilamuVersion, statuslineWidth } from '../observability/hud/model.ts';
+import { parseNative } from '../observability/hud/native.ts';
+import { resolveColor, resolveGlyphs } from '../observability/hud/theme.ts';
 import { flag, parseSub, readStdin, str } from './args.ts';
 import type { CommandResult } from './output.ts';
 import { pluginRootPointer, recordPluginRoot } from './plugin-root.ts';
@@ -53,38 +58,15 @@ function obj(v: unknown): Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
-function usageFromSample(s: UsageSample | null, payloadModel: string | null): HudState['usage'] {
-  const src = 'statusline';
-  if (!s) {
-    return { model: payloadModel, tokens: unavailable(src), costUsd: unavailable(src), contextPct: unavailable(src), durationMs: unavailable(src), cacheHitRatio: unavailable(src) };
-  }
-  const tokens = s.inputTokens !== null || s.outputTokens !== null ? (s.inputTokens ?? 0) + (s.outputTokens ?? 0) : null;
-  return {
-    model: s.model ?? payloadModel,
-    tokens: tokens !== null ? measured(tokens, `${src}:context_window.total_*_tokens`) : unavailable(src),
-    costUsd: s.costUsd !== null ? measured(s.costUsd, `${src}:cost.total_cost_usd`) : unavailable(src),
-    contextPct: s.contextUsedPct !== null ? measured(s.contextUsedPct, `${src}:context_window.used_percentage`) : unavailable(src),
-    durationMs: s.durationMs !== null ? measured(s.durationMs, `${src}:cost.total_duration_ms`) : unavailable(src),
-    cacheHitRatio: unavailable(src),
-  };
-}
-
-/** Build the HUD state from durable state + the latest measured sample. No model calls, no indexing. */
-export function buildHudState(app: CoreApp | null, sample: UsageSample | null, payload: unknown): HudState {
-  const p = obj(payload);
-  const model = typeof obj(p.model).display_name === 'string' ? (obj(p.model).display_name as string) : null;
-  const usage = usageFromSample(sample, model);
-  const hitRatio = obj(p.prompt_cache).hit_ratio;
-  if (typeof hitRatio === 'number' && Number.isFinite(hitRatio)) usage.cacheHitRatio = measured(hitRatio, 'statusline:prompt_cache.hit_ratio');
-  const state: HudState = { execution: null, usage, budgetRemainingPct: unavailable('no active execution') };
-  if (!app) return state;
+/** The active Kilamu execution for the HUD, and the budget left (from statusline token deltas since it started). */
+export function executionState(app: CoreApp, usage: { deltaSince: CoreApp['usage']['deltaSince'] } | null, sample: UsageSample | null): { execution: HudState['execution']; budgetPct: number | null } {
   const ex = app.executions.activeExecution();
-  if (!ex) return state;
+  if (!ex) return { execution: null, budgetPct: null };
   const s = app.executions.summary(ex.id);
   const running = s.tasks.filter((t) => t.status === 'RUNNING' || t.status === 'VERIFYING').map((t) => ({ taskId: t.id, role: t.role, title: t.title }));
   const next = s.tasks.find((t) => t.status === 'READY');
   const lastVerified = app.executions.taskEvents(ex.id, undefined, 50).find((e) => e.to === 'VERIFIED');
-  state.execution = {
+  const execution: HudState['execution'] = {
     id: ex.id, objective: ex.objective, status: ex.status, mode: ex.mode, teamSize: ex.modeRationale.teamSize,
     progressPct: s.progressPct, counts: s.counts, total: s.total, running,
     next: next ? `${next.id} ${next.title}` : null,
@@ -93,40 +75,103 @@ export function buildHudState(app: CoreApp | null, sample: UsageSample | null, p
     budgetTokens: ex.budgetTokens,
   };
   const sid = sample?.sessionId ?? null;
-  const delta = sid ? app.usage.deltaSince(sid, ex.createdAt) : null;
+  let delta: ReturnType<CoreApp['usage']['deltaSince']> = null;
+  try {
+    delta = sid && usage ? usage.deltaSince(sid, ex.createdAt) : null;
+  } catch {
+    // budget unavailable this refresh
+  }
+  let budgetPct: number | null = null;
   if (delta && (delta.inputTokens !== null || delta.outputTokens !== null)) {
     const used = (delta.inputTokens ?? 0) + (delta.outputTokens ?? 0);
-    state.budgetRemainingPct = measured(Math.max(0, Math.round(100 - (used / ex.budgetTokens) * 100)), 'statusline token delta since execution start');
+    budgetPct = Math.max(0, Math.round(100 - (used / ex.budgetTokens) * 100));
   }
-  return state;
+  return { execution, budgetPct };
 }
 
-/** Render mode: invoked by Claude Code with the session JSON on stdin. Never throws. */
-export async function renderFromStdin(): Promise<string> {
-  let raw = '';
+/** HUD settings for a project; defaults when a config file is invalid (`kilamu doctor` reports it). */
+function hudSettings(paths: ProjectPaths, initialized: boolean): HudConfig {
   try {
-    raw = await readStdin(1024 * 1024);
+    return resolveHudConfig(initialized ? paths : null);
   } catch {
-    return 'KILAMU';
+    return structuredClone(DEFAULT_CONFIG.hud);
   }
-  const payload = parseStatuslinePayload(raw);
-  const p = obj(payload);
-  const ws = obj(p.workspace);
-  const root = typeof ws.project_dir === 'string' ? ws.project_dir : typeof p.cwd === 'string' ? p.cwd : process.cwd();
-  const color = !process.env.NO_COLOR;
-  if (!isInitialized(projectPaths(root))) {
-    return renderStatusline(buildHudState(null, null, payload), { color });
+}
+
+/**
+ * Build the HUD model: Claude Code's statusline input, cached git facts and, in an initialised project,
+ * the active execution and this session's telemetry. No model calls, no network, no indexing.
+ */
+export async function buildHudModel(payload: unknown, nowMs = Date.now()): Promise<{ model: HudModel; hud: HudConfig }> {
+  const native = parseNative(payload);
+  const root = native.workspace.projectDir ?? native.workspace.currentDir ?? process.cwd();
+  const paths = projectPaths(root);
+  const initialized = isInitialized(paths);
+  const hud = hudSettings(paths, initialized);
+  const gitDir = native.workspace.currentDir ?? root;
+  // `git status` can run commands a repository's own config names (filter drivers), so the full probe
+  // runs only in the repository of a project the user initialised (gitProbeAllowed); elsewhere the branch is read from .git/HEAD without git.
+  const git = !hud.show.git ? null
+    : initialized && gitProbeAllowed(gitDir, root) ? gitInfo(gitDir, { ttlMs: hud.gitTtlSec * 1000, cacheDir: hudCacheDir(), nowMs })
+      : readHeadBranch(gitDir);
+  const model: HudModel = {
+    nowMs, kilamuVersion: kilamuVersion(PLUGIN_ROOT), native, git,
+    telemetry: { state: initialized ? 'error' : 'uninitialized', snapshot: null },
+    execution: null, budgetPct: null,
+  };
+  if (!initialized) return { model, hud };
+  // Loaded only here: the statusline also runs in every uninitialised project, which needs none of it.
+  const [{ CoreApp }, { openTelemetryDb }, { SESSION_ID }, { TelemetryStore }, { UsageStore }, { scopeHooksToConfig }] = await Promise.all([
+    import('../core-app.ts'), import('../observability/session-telemetry/db.ts'),
+    import('../observability/session-telemetry/schema.ts'), import('../observability/session-telemetry/store.ts'),
+    import('../cost/usage.ts'), import('../observability/session-telemetry/observe.ts'),
+  ]);
+  // Each source fails on its own: a locked or corrupt telemetry.db must not hide the execution, and the
+  // statusline never waits long for a lock (it runs on every refresh; the next one will catch up).
+  let tdb: ReturnType<typeof openTelemetryDb> | null = null;
+  let usage: InstanceType<typeof UsageStore> | null = null;
+  let sample: UsageSample | null = null;
+  try {
+    tdb = openTelemetryDb(paths, { busyTimeoutMs: 250 });
+    usage = new UsageStore(tdb);
+    sample = usage.recordStatusline(payload);
+  } catch {
+    // usage and counters stay unavailable this refresh
   }
   let app: CoreApp | null = null;
   try {
     app = CoreApp.open(root);
-    const sample = app.usage.recordStatusline(payload);
     if (sample?.sessionId) app.setSessionId(sample.sessionId);
-    return renderStatusline(buildHudState(app, sample, payload), { color });
+    Object.assign(model, executionState(app, usage, sample));
+    const cfg = app.rt.config;
+    if (!cfg.telemetry.enabled) model.telemetry = { state: 'off', snapshot: null };
+    else if (tdb && native.sessionId && SESSION_ID.test(native.sessionId)) {
+      const snapshot = new TelemetryStore(tdb).snapshot(native.sessionId);
+      scopeHooksToConfig(snapshot.hooks, cfg);
+      model.telemetry = { state: 'on', snapshot };
+    }
   } catch {
-    return renderStatusline(buildHudState(null, null, payload), { color });
+    // an invalid project config or an unreadable database: shown as unavailable
   } finally {
     app?.close();
+    tdb?.close();
+  }
+  return { model, hud };
+}
+
+/** Render mode: invoked by Claude Code with the session JSON on stdin. Never throws. */
+export async function renderFromStdin(env: Record<string, string | undefined> = process.env): Promise<string> {
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(await readStdin(1024 * 1024)) as unknown;
+  } catch {
+    // unreadable input still renders the identity
+  }
+  try {
+    const { model, hud } = await buildHudModel(payload);
+    return renderHud(model, { preset: hud.preset, glyphs: resolveGlyphs(hud.glyphs, env), color: resolveColor(hud.colors, env), width: statuslineWidth(env), show: hud.show });
+  } catch {
+    return '[KILAMU]';
   }
 }
 
@@ -169,7 +214,10 @@ export function cmdStatuslineAdmin(root: string, argv: string[]): CommandResult 
   const settings = readSettings(file);
   const current = settings.statusLine;
   if (sub === 'install') {
-    const desired = { type: 'command', command: statuslineCommand(), padding: 0 };
+    // A user-scope statusline applies to every project, so it takes the user-scope setting only.
+    const refresh = hudSettings(projectPaths(root), scope === 'project' && isInitialized(projectPaths(root))).refreshIntervalSec;
+    // Claude Code's own refresh triggers pause while subagents run; a timer keeps the counters live then.
+    const desired = { type: 'command', command: statuslineCommand(), padding: 0, ...(refresh > 0 ? { refreshInterval: refresh } : {}) };
     if (current !== undefined && JSON.stringify(current) === JSON.stringify(desired)) return { data: { file, unchanged: true }, text: `Already installed in ${file}` };
     if (current !== undefined && !flag(p, 'force')) {
       throw new KilamuError('STATUSLINE_EXISTS', `${file} already has a statusLine (${JSON.stringify(current)}). Re-run with --force to replace it (a backup is kept and \`kilamu statusline uninstall\` restores it).`);
@@ -229,4 +277,15 @@ export function statuslineDiagnostic(root: string): { name: string; status: 'ok'
     }
   }
   return { name: 'statusline', status: 'warn', detail: 'not installed (optional): kilamu statusline install --dry-run' };
+}
+
+/** For doctor: are the HUD settings (user file, then project) valid? The statusline falls back to defaults when not. */
+export function hudConfigDiagnostic(root: string): { name: string; status: 'ok' | 'warn' | 'fail'; detail: string } {
+  const paths = projectPaths(root);
+  try {
+    const h = resolveHudConfig(isInitialized(paths) ? paths : null);
+    return { name: 'hud config', status: 'ok', detail: `preset ${h.preset}, glyphs ${h.glyphs}, refresh ${h.refreshIntervalSec ? `${h.refreshIntervalSec}s` : 'events only'}` };
+  } catch (e) {
+    return { name: 'hud config', status: 'warn', detail: `${(e as Error).message.slice(0, 200)} (the HUD uses defaults until this is fixed)` };
+  }
 }

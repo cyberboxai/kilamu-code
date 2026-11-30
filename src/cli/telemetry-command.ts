@@ -1,6 +1,7 @@
 import { KilamuError } from '../core/errors.ts';
 import { getMeta } from '../persistence/db.ts';
 import { openTelemetryDb } from '../observability/session-telemetry/db.ts';
+import { scopeHooksToConfig } from '../observability/session-telemetry/observe.ts';
 import { SESSION_ID } from '../observability/session-telemetry/schema.ts';
 import { TelemetryStore, type TelemetrySnapshot } from '../observability/session-telemetry/store.ts';
 import { openRuntime, type Runtime } from '../runtime.ts';
@@ -56,6 +57,7 @@ export function cmdTelemetry(root: string, argv: string[]): CommandResult {
         const sid = resolveSession(rt, store, str(p, 'session'));
         if (!sid) return { data: { enabled, session: null }, text: enabled ? 'No session telemetry recorded yet.' : 'Session telemetry is off (kilamu config set telemetry.enabled true).' };
         const snap = store.snapshot(sid);
+        scopeHooksToConfig(snap.hooks, rt.config);
         return { data: { enabled, label: 'MEASURED', snapshot: snap }, text: `${enabled ? '' : 'Session telemetry is off; showing what was recorded before.\n'}${renderSnapshot(snap)}` };
       }
       case 'sessions': {

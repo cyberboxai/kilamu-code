@@ -8,6 +8,24 @@ import { isCorruption, quarantine } from '../../persistence/db.ts';
 import { isBusy, openTelemetryDb, WRITER_BUSY_TIMEOUT_MS } from './db.ts';
 import { KILAMU_HOOK_IDS, TelemetryStore } from './store.ts';
 
+/**
+ * Kilamu hooks that can actually run under this config: the read-tracking and output-compression gates
+ * are opt-in, and the telemetry recorder exits when telemetry is off.
+ */
+export function activeHookIds(config: KilamuConfig): string[] {
+  return KILAMU_HOOK_IDS.filter((id) =>
+    id === 'track-read' ? config.context.trackReads
+      : id === 'post-tool-use' ? config.context.compressToolOutput
+        : id.startsWith('telemetry:') ? config.telemetry.enabled : true);
+}
+
+/** Restrict a snapshot's hook counts to the hooks the current config enables, so `HOOK:x/N` never reads x > N. */
+export function scopeHooksToConfig(hooks: { unique: number; registered: number; ids: string[] }, config: KilamuConfig): void {
+  const active = new Set(activeHookIds(config));
+  hooks.registered = active.size;
+  hooks.unique = hooks.ids.filter((id) => active.has(id)).length;
+}
+
 /** What recording needs; a `Runtime` satisfies it. Trust must already be established. */
 export interface TelemetryContext {
   paths: ProjectPaths;

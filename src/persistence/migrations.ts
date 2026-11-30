@@ -10,7 +10,7 @@
  *   artifacts                            → context
  *   files, symbols, edges, chunks_fts    → knowledge
  *   memory_items                         → memory
- *   usage_samples                        → cost
+ *   usage_samples                        → cost (legacy: new samples live in telemetry.db, below)
  *   file_reads, tool_cache               → context (dedup) / tools
  *   (telemetry_* live in telemetry.db: TELEMETRY_MIGRATIONS below)
  * Other modules read through the owning module's API.
@@ -337,6 +337,32 @@ CREATE TABLE telemetry_sessions (
   events INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_tel_sessions_last ON telemetry_sessions(last_at);
+`,
+  },
+  {
+    version: 2,
+    name: 'usage-samples',
+    // The statusline records a usage sample on most assistant messages. In execution.db each write cost
+    // 1-1.5 s of fsync on the development machine (measured 2026-11-30), so samples moved here (ADR-020).
+    // Samples recorded earlier stay in execution.db and are no longer read: execution usage now counts
+    // from the first sample taken by this version.
+    sql: `
+CREATE TABLE usage_samples (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  source TEXT NOT NULL,
+  label TEXT NOT NULL CHECK (label IN ('MEASURED','ESTIMATED','UNAVAILABLE')),
+  model TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  cache_read_tokens INTEGER,
+  cache_write_tokens INTEGER,
+  cost_usd REAL,
+  duration_ms INTEGER,
+  context_used_pct REAL,
+  recorded_at TEXT NOT NULL
+);
+CREATE INDEX idx_usage_session ON usage_samples(session_id, id);
 `,
   },
 ];

@@ -1,4 +1,6 @@
 import { UsageStore } from './cost/usage.ts';
+import { openTelemetryDb } from './observability/session-telemetry/db.ts';
+import type { Db } from './persistence/db.ts';
 import { ExecutionStore } from './execution/store.ts';
 import { EventLog } from './observability/events.ts';
 import { getMeta, setMeta } from './persistence/db.ts';
@@ -35,7 +37,15 @@ export class CoreApp {
   get executions(): ExecutionStore {
     return this.once('exec', () => new ExecutionStore(this.rt.db, (type, data, executionId) => this.events.emit(type, data, { executionId })));
   }
-  get usage(): UsageStore { return this.once('usage', () => new UsageStore(this.rt.db)); }
+  /**
+   * Statusline usage samples live in the expendable telemetry database (synchronous = OFF, ADR-020):
+   * the statusline writes one on most assistant messages, and in execution.db each write paid 1-1.5 s
+   * of fsync. Opened on first use.
+   */
+  get usage(): UsageStore { return this.once('usage', () => new UsageStore(this.telemetryDb)); }
+  private get telemetryDb(): Db {
+    return this.once('telemetryDb', () => openTelemetryDb(this.rt.paths));
+  }
   get events(): EventLog { return this.once('events', () => new EventLog(this.rt.db)); }
 
   /**
@@ -53,12 +63,17 @@ export class CoreApp {
     return getMeta(this.rt.db, 'last_session_id');
   }
 
+  /** Written only when it changes: the statusline calls this on every refresh and each write costs fsyncs. */
   setSessionId(id: string): void {
-    if (!SESSION_ID.test(id)) return;
+    if (!SESSION_ID.test(id) || getMeta(this.rt.db, 'last_session_id') === id) return;
     setMeta(this.rt.db, 'last_session_id', id);
   }
 
   close(): void {
-    this.rt.close();
+    try {
+      if (this.cache.has('telemetryDb')) (this.cache.get('telemetryDb') as Db).close();
+    } finally {
+      this.rt.close();
+    }
   }
 }
