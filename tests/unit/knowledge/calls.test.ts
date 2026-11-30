@@ -122,6 +122,70 @@ describe('call graph re-review regressions', () => {
     expect(r.symbols.find((x) => x.name === 'd')).toMatchObject({ lineStart: 7, lineEnd: 7 });
   });
 
+  it('object types in parameters and return types are not the body (about 11% of this repo\'s callables ended early)', () => {
+    const r = ts.extract('src/sig.ts', [
+      'export function parse(argv: string[], opts: { strict?: boolean } = {}): { sub: string; rest: string[] } {',
+      '  const sub = argv[0] ?? "";', '  return { sub, rest: tail(argv) };', '}',
+      'function tail<T extends { length: number }>(xs: T[]): Promise<{ n: number }> | T[] {', '  return xs.slice(1);', '}',
+      'export function over(a: string): void;', 'export function over(a: string | number): { a: unknown } {', '  return { a: tail([a]) };', '}',
+      'export const run = async (o: { argv: string[] }): Promise<{ ok: boolean }> => {', '  parse(o.argv);', '  return { ok: true };', '};',
+      'export class App {', '  static open(root?: string, opts: { create?: boolean } = {}): App {', '    return make(root);', '  }',
+      '  get info(): { name: string } {', '    return { name: tail(["x"]).length + "" };', '  }', '}',
+      'function make(r?: string): App { return new App(); }',
+      'function factory(): () => { a: number } {', '  return () => ({ a: tail([1]).length });', '}',
+      '',
+    ].join('\n'));
+    const range = (name: string) => { const x = r.symbols.find((s) => s.name === name)!; return `${x.lineStart}-${x.lineEnd}`; };
+    expect(['parse', 'tail', 'run', 'App.open', 'App.info', 'make', 'factory'].map(range)).toEqual(['1-4', '5-7', '12-15', '17-19', '20-22', '24-24', '25-27']);
+    expect(calls(r)).toEqual(expect.arrayContaining([
+      'symbol:src/sig.ts#App.info -> symbol:src/sig.ts#tail @21', 'symbol:src/sig.ts#App.open -> symbol:src/sig.ts#make @18',
+      'symbol:src/sig.ts#factory -> symbol:src/sig.ts#tail @26', 'symbol:src/sig.ts#parse -> symbol:src/sig.ts#tail @3',
+      'symbol:src/sig.ts#run -> symbol:src/sig.ts#parse @13',
+    ]));
+  });
+
+  it('signatures without a body end on their own line, also without semicolons (signature-range review)', () => {
+    const r = ts.extract('src/asi.ts', [
+      'export function over(a: string): { x: 1 }',
+      'export function over(a: string | number): { x: 1 } {', '  return { x: helper(a) }', '}',
+      'declare function ext(o: { a: 1 }): void',
+      'function after1() {', '  return helper(1)', '}',
+      'export abstract class B {', '  abstract one(o: { a: 1 }): Promise<void>', '  field = helper(2)',
+      '  three() {', '    return helper(3)', '  }', '}',
+      'export function semi(a: string): { x: 1 };', 'export function semi(a: unknown): { x: 1 } {', '  return { x: helper(a) };', '}',
+      'function helper(v: unknown): 1 { return 1 }',
+      '',
+    ].join('\n'));
+    const range = (name: string, at?: number) => { const x = r.symbols.find((s) => s.name === name && (at === undefined || s.lineStart === at))!; return `${x.lineStart}-${x.lineEnd}`; };
+    expect([range('over', 1), range('over', 2), range('ext'), range('after1'), range('B.one'), range('B.three'), range('semi', 16), range('semi', 17)])
+      .toEqual(['1-1', '2-4', '5-5', '6-8', '10-10', '12-14', '16-16', '17-19']);
+    expect(calls(r)).not.toContain('symbol:src/asi.ts#B.one -> symbol:src/asi.ts#helper @11');
+    expect(calls(r)).toEqual(expect.arrayContaining([
+      'symbol:src/asi.ts#B.three -> symbol:src/asi.ts#helper @13', 'symbol:src/asi.ts#after1 -> symbol:src/asi.ts#helper @7',
+      'symbol:src/asi.ts#over -> symbol:src/asi.ts#helper @3', 'symbol:src/asi.ts#semi -> symbol:src/asi.ts#helper @18',
+    ]));
+  });
+
+  it('more signature shapes: generic function types, type keywords, property arrows, bodies on the next line, plain JS', () => {
+    const r = ts.extract('src/shapes.ts', [
+      'export function memo<F extends (...a: any[]) => any>(fn: F, opts: { max?: number } = {}): F {', '  return wrap(fn)', '}',
+      'function isBox(x: unknown): x is { box: true } {', '  return wrap(x)', '}',
+      'export class C {', '  handler = (e: { key: string }): void =>', '  {', '    wrap(e)', '  }', '}',
+      'function multi(', '  a: { x: number },', '  b: string,', '): { y: number }', '{', '  return { y: wrap(a) }', '}',
+      'function wrap<T>(v: T): T { return v }',
+      'export const loose = x => {', '  return wrap(x)', '}',
+      '',
+    ].join('\n'));
+    const range = (name: string) => { const x = r.symbols.find((s) => s.name === name)!; return `${x.lineStart}-${x.lineEnd}`; };
+    expect(['memo', 'isBox', 'C.handler', 'multi', 'loose'].map(range)).toEqual(['1-3', '4-6', '8-11', '13-19', '21-23']);
+    const dflt = ts.extract('src/dflt.ts', ['function withDefaultBody(cb = () => {', '  const x = 1', '  return x', '}, o: { a: 1 } = { a: 1 }) {', '  return use(cb, o)', '}', 'function use(a: unknown, b: unknown) { return 1 }', ''].join('\n'));
+    expect(dflt.symbols.find((s) => s.name === 'withDefaultBody')).toMatchObject({ lineStart: 1, lineEnd: 6 });
+    expect(calls(dflt)).toEqual(['symbol:src/dflt.ts#withDefaultBody -> symbol:src/dflt.ts#use @5']);
+    const js = ts.extract('src/plain.js', ['function a({ x } = {}, cb = () => {}) {', '  return b(x, cb)', '}', 'function b(x, cb) { return cb(x) }', ''].join('\n'));
+    expect(js.symbols.find((s) => s.name === 'a')).toMatchObject({ lineStart: 1, lineEnd: 3 });
+    expect(calls(js)).toEqual(['symbol:src/plain.js#a -> symbol:src/plain.js#b @2']);
+  });
+
   it('divisions that look like regex starts do not swallow a trailing comment (regex-literal review)', () => {
     const ok = (rel: string, lines: string[]) => ts.extract(rel, [...lines, ''].join('\n'));
     // `i++ / 2` then `//`: the comment must stay a comment (its b() is not a call, its backtick opens nothing).

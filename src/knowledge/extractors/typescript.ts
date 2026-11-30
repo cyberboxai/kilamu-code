@@ -15,7 +15,7 @@ import { JS_DECLARATION_KINDS, jsSyntaxFacts, replaceDeclarations } from './synt
  * name, column = property name, join column = `<relation>Id`) unless names are given.
  */
 export const PARSER_NAME = 'ts-js-regex';
-export const PARSER_VERSION = 3;
+export const PARSER_VERSION = 4;
 /** Identity when Tree-sitter supplies declarations and calls (ADR-019). */
 export const SYNTAX_PARSER_NAME = 'ts-js-tree-sitter';
 export const SYNTAX_PARSER_VERSION = 1;
@@ -162,7 +162,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       continue;
     }
     if (decl && (m = FUNC_RE.exec(line))) {
-      b.symbol(m[3]!, 'function', ln, end(), line, Boolean(m[1]));
+      b.symbol(m[3]!, 'function', ln, callableEnd(skel, i, false) ?? end(), line, Boolean(m[1]));
       local.add(m[3]!);
       continue;
     }
@@ -170,7 +170,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
       const isFn = FUNC_VALUE_RE.test(m[3]!);
       const exported = Boolean(m[1]);
       if (exported || (isFn && depth === 0)) {
-        b.symbol(m[2]!, isFn ? 'function' : 'variable', ln, isFn ? (arrowExpressionEnd(skel, i) ?? end()) : ln, line, exported);
+        b.symbol(m[2]!, isFn ? 'function' : 'variable', ln, isFn ? (arrowExpressionEnd(skel, i) ?? callableEnd(skel, i, true) ?? end()) : ln, line, exported);
         local.add(m[2]!);
       }
       continue;
@@ -179,7 +179,7 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
     if (owner) {
       const prop = PROP_FN_RE.exec(line);
       const mm = prop ?? METHOD_RE.exec(line);
-      if (mm && !NOT_METHODS.has(mm[1]!)) b.symbol(`${owner.name}.${mm[1]!}`, 'method', ln, (prop ? arrowExpressionEnd(skel, i) : null) ?? end(), line, false);
+      if (mm && !NOT_METHODS.has(mm[1]!)) b.symbol(`${owner.name}.${mm[1]!}`, 'method', ln, (prop ? arrowExpressionEnd(skel, i) : null) ?? callableEnd(skel, i, Boolean(prop)) ?? end(), line, false);
     }
   }
 
@@ -217,6 +217,108 @@ export function extract(rel: string, text: string, ctx?: ExtractContext): Extrac
 }
 
 const TS_SELF = new Set(['this']);
+
+/** Tokens after which a `{` in a return-type annotation opens an object type, not the body. */
+const TYPE_LITERAL_AFTER = new Set([':', '|', '&', '<', ',', '(', '[', '?', '=>', 'is', 'extends', 'keyof', 'readonly', 'infer']);
+/** A line that clearly starts a new declaration: a signature still open there never completed. */
+const NEW_DECLARATION = /^(?:export\s|declare\s|function[\s*]|class\s|interface\s|(?:const|let|var)\s+[\w$]+\s*[=:])/;
+/** How a line may start when it continues a signature (`{` on its own line, `| B`, `=> {`, `: T`, `extends …`). */
+const CONTINUES_SIGNATURE = /^(?:[{|&[.?=<:]|(?:extends|is|keyof)\b)/;
+
+/**
+ * 1-based end line of a function, method or arrow declared on line `i` (0-based), skipping the braces of
+ * its generic parameters, parameter list and return type (`(o: { a: T }): { b: U } {`), which
+ * `blockEnd` would take for the body. For an arrow (`isArrow`), the first top-level `=>` after the
+ * parameters is the arrow itself. No body: a top-level `;`, or (semicolon-free code) a complete
+ * signature whose next line does not continue it (an overload, `declare function`, an abstract method).
+ * Null when the signature does not read that way; the caller then uses `blockEnd`.
+ */
+function callableEnd(skel: string[], i: number, isArrow: boolean): number | null {
+  const limit = Math.min(skel.length, i + 200);
+  let phase = 'pre' as 'pre' | 'params' | 'after'; // widened: assigned inside the character loop
+  let angle = 0;
+  let paren = 0;
+  let depth = 0; // ( [ < { inside the return type
+  let prev = ')';
+  for (let k = i; k < limit; k++) {
+    const line = skel[k]!;
+    // A new declaration outside the parameter list (where a default can hold a block body): let blockEnd decide, as before.
+    if (k > i && phase !== 'params' && NEW_DECLARATION.test(line.trimStart())) return null;
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c]!;
+      if (ch === ' ' || ch === '\t' || ch === '\r') continue;
+      const arrow = ch === '=' && line[c + 1] === '>';
+      if (phase === 'pre') {
+        if (arrow) {
+          if (angle === 0) return null; // `x => …` without parentheses
+          c++; // a function type inside generic parameters (`F extends (...a: any[]) => any`)
+        } else if (ch === '<') angle++;
+        else if (ch === '>' && --angle < 0) return null;
+        else if (ch === '(' && angle === 0) { phase = 'params'; paren = 1; }
+        else if ((ch === '{' || ch === ';') && angle === 0) return null;
+        continue;
+      }
+      if (phase === 'params') {
+        if (ch === '(') paren++;
+        else if (ch === ')' && --paren === 0) phase = 'after';
+        continue;
+      }
+      if (arrow) {
+        c++;
+        if (depth === 0 && isArrow) { // the arrow: a block body must follow
+          const rest = line.slice(c + 1).trim();
+          const body = rest || (skel.slice(k + 1, limit).find((l) => l.trim()) ?? '').trim();
+          if (!body.startsWith('{')) return null;
+          return braceBlockEnd(skel, k, rest ? line.indexOf('{', c + 1) : -1);
+        }
+        prev = '=>';
+        continue;
+      }
+      if (/[A-Za-z_$]/.test(ch)) { // a whole word, so `is`, `extends` and `keyof` are seen as tokens
+        let e = c + 1;
+        while (e < line.length && /[\w$]/.test(line[e]!)) e++;
+        prev = line.slice(c, e);
+        c = e - 1;
+        continue;
+      }
+      if (depth === 0) {
+        if (ch === ';') return k + 1;
+        if (ch === '{' && !TYPE_LITERAL_AFTER.has(prev)) return braceBlockEnd(skel, k, c);
+      }
+      if (ch === '(' || ch === '[' || ch === '<' || ch === '{') depth++;
+      else if ((ch === ')' || ch === ']' || ch === '>' || ch === '}') && --depth < 0) return null;
+      prev = ch;
+    }
+    if (phase === 'after' && depth === 0 && !TYPE_LITERAL_AFTER.has(prev)) {
+      let n = k + 1;
+      while (n < limit && !skel[n]!.trim()) n++;
+      if (n < limit && !CONTINUES_SIGNATURE.test(skel[n]!.trim())) return k + 1; // complete signature, no body
+    }
+  }
+  return null;
+}
+
+/** 1-based line where the brace block opening at (`k`, `c`) closes; `c` -1: the first `{` on a later line. */
+function braceBlockEnd(skel: string[], k: number, c: number): number {
+  let line = k;
+  let col = c;
+  if (col === -1) {
+    line = k + 1;
+    while (line < skel.length && !skel[line]!.includes('{')) line++;
+    if (line >= skel.length) return k + 1;
+    col = skel[line]!.indexOf('{');
+  }
+  let depth = 0;
+  const limit = Math.min(skel.length, line + 5000);
+  for (let n = line; n < limit; n++) {
+    const text = skel[n]!;
+    for (let x = n === line ? col : 0; x < text.length; x++) {
+      if (text[x] === '{') depth++;
+      else if (text[x] === '}' && --depth === 0) return n + 1;
+    }
+  }
+  return limit;
+}
 
 /**
  * 1-based end line of an arrow with an expression body (`=> x * 2`, `=> ({ a })`, or one
