@@ -1,4 +1,14 @@
-# Kilamu Code — Progress Report (0.1.0)
+# Kilamu Code: Progress Report (0.1.0)
+
+## Self-improvement programme (in progress, branch `self-improve/programme`, worktree `.worktrees/self-improve`)
+
+Resume from this section alone. Mission: improve Kilamu with evidence, inside the founder's Safety Rails (no merge into main, no spend without approval, nothing outside the repository, protections may only get stronger). Rollback tag: `kilamu-before-self-improvement` (main 0115795).
+
+- Files: `SELF_ASSESSMENT.md`, `OBJECTIVES.md`, `LINEAGE.md`, `SELF_IMPROVEMENT_LOG.md`, `DECISIONS.md`, evaluator in `eval/` (README there).
+- Done: Phase 1 (self-assessment) and Phase 2 (objectives, evaluator eval-v1, deterministic baseline of the incumbent).
+- Next: founder review of the assessment, the objectives and the spend estimate. Then cycle 1: zero-cost safety candidates judged by the deterministic suite, followed by a model-backed baseline once spend is approved.
+- Blocked: model-backed runs wait for the founder's spend approval (Safety Rail 5).
+- Do not touch: `feat/context-feedback-capabilities` and its uncommitted files in the main checkout (another execution).
 
 ## Practices conformance work (complete, branch `feat/practices-conformance`)
 
