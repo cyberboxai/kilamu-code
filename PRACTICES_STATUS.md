@@ -5,7 +5,7 @@ Evidence is located by file and pattern. A practice is IMPLEMENTED only when its
 tagged `P<n>:` exists in `tests/practices/`; `scripts/check_all.sh` runs those checks.
 These checks prove conformance to the practices, not that Kilamu Code outperforms plain Claude Code.
 
-Summary: IMPLEMENTED 12, MISSING 10, PARTIAL 8.
+Summary: IMPLEMENTED 17, MISSING 9, PARTIAL 4.
 
 | # | Practice | Status | Evidence | Check | Note |
 |---|---|---|---|---|---|
@@ -21,11 +21,11 @@ Summary: IMPLEMENTED 12, MISSING 10, PARTIAL 8.
 | 10 | Files as shared memory, not history | IMPLEMENTED | `src/orchestrator/brief.ts:11` | `tests/practices/handoff.test.ts` |  |
 | 11 | Context budget per agent | IMPLEMENTED | `schemas/handoff.schema.json:8` | `tests/practices/handoff.test.ts` |  |
 | 12 | Original goal verbatim in every handoff | IMPLEMENTED | `src/orchestrator/handoff.ts:8`<br>`skills/orchestrate/SKILL.md:29` | `tests/practices/handoff.test.ts` |  |
-| 13 | Writer never approves, read only reviewer | PARTIAL | `src/execution/store.ts:309` | none | no tagged check |
-| 14 | Nothing done without evidence | PARTIAL | `src/execution/store.ts:15` | none | no tagged check |
-| 15 | Deterministic checks gate, LLM review complements | MISSING | none | none | missing: src/orchestrator/graph.ts /deterministic criterion/ |
-| 16 | Reproduce before fixing | PARTIAL | `src/orchestrator/brief.ts:47`<br>`skills/investigate/SKILL.md:8` | none | no tagged check |
-| 17 | Short chains, checkpoint after each step | PARTIAL | `src/execution/store.ts:16` | none | no tagged check |
+| 13 | Writer never approves, read only reviewer | IMPLEMENTED | `src/execution/store.ts:309` | `tests/practices/verification.test.ts` |  |
+| 14 | Nothing done without evidence | IMPLEMENTED | `src/execution/store.ts:15` | `tests/practices/verification.test.ts` |  |
+| 15 | Deterministic checks gate, LLM review complements | IMPLEMENTED | `src/orchestrator/graph.ts:175` | `tests/practices/verification.test.ts` |  |
+| 16 | Reproduce before fixing | IMPLEMENTED | `src/orchestrator/brief.ts:47`<br>`skills/investigate/SKILL.md:8` | `tests/practices/verification.test.ts` |  |
+| 17 | Short chains, checkpoint after each step | IMPLEMENTED | `src/execution/store.ts:16` | `tests/practices/verification.test.ts` |  |
 | 18 | One retry, then orchestrator, then user | PARTIAL | `src/orchestrator/brief.ts:51` | none | missing: src/core/config.ts /maxRetries: 1,/ |
 | 19 | Hard caps: turns, tokens, wall clock | PARTIAL | `src/cost/policy.ts:58` | none | missing: agents/developer.md /^maxTurns:/, src/core/config.ts /maxTaskMinutes/ |
 | 20 | Detect stalls and loops | MISSING | none | none | missing: src/safety/guard.ts /loop/, src/execution/store.ts /no diff progress/ |

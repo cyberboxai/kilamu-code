@@ -99,7 +99,8 @@ describe('review regressions', { timeout: 240_000 }, () => {
 
   it('bounds retries, blocks self-attestation after release, and keeps verify idempotent', () => {
     k(['init']);
-    const p = plan({ objective: 'attest', tasks: [{ id: 'T1', files: ['a.js'], maxRetries: 1, acceptance: [{ kind: 'attestation', description: 'reviewed' }] }] });
+    writeFileSync(join(root, 'a.js'), ''); // the deterministic criterion every task now needs (practice 15)
+    const p = plan({ objective: 'attest', tasks: [{ id: 'T1', files: ['a.js'], maxRetries: 1, acceptance: [{ kind: 'attestation', description: 'reviewed' }, { kind: 'file_exists', path: 'a.js' }] }] });
     expect(k(['plan', 'create', '--file', p]).code).toBe(0);
     expect(k(['task', 'start', 'T1', '--owner', 'dev1']).code).toBe(0);
     expect(k(['task', 'release', 'T1', '--reason', 'stalled']).code).toBe(0);

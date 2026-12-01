@@ -171,7 +171,8 @@ export function validatePlan(plan: PlanSpec): PlanIssue[] {
     if (t.acceptance.length === 0) {
       issues.push({ severity: 'error', taskId: t.id, message: 'Task has no acceptance criteria; it could never be VERIFIED' });
     } else if (t.acceptance.every((c) => c.kind === 'attestation')) {
-      issues.push({ severity: 'warning', taskId: t.id, message: 'Only attestation criteria: result will be ATTESTED, not machine-verified' });
+      // Practice 15: review (LLM or human) complements deterministic checks, it never gates alone.
+      issues.push({ severity: 'error', taskId: t.id, message: 'Only attestation criteria: add at least one deterministic criterion (command, file_exists, file_contains or artifact); attestation complements checks, it never gates alone' });
     }
     if (WRITING_CLASSES.has(t.taskClass) && t.files.length === 0) {
       issues.push({ severity: 'warning', taskId: t.id, message: 'Writing task declares no owned files; conflict detection cannot protect it' });

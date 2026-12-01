@@ -6,8 +6,8 @@ Resume from this section alone. Task: apply the 30 practices, each with a zero c
 
 - Kilamu execution tracking this work: `ex_0mx4m02rzdde9f68449` (SINGLE mode, tasks P1, GA..GH, R chained). `kilamu status` shows where it stands.
 - Done: Phase 0 audit (commit d1d137d holds the audit table with planned changes). Phase 1: `tests/practices/` (characterization + practice checks, tagged `P<n>:`), `scripts/check_all.sh` (`npm run check:all`), `scripts/check_practices.py`.
-- Done and VERIFIED by `kilamu verify`: P1, GA (practices 1 to 4), GB (5 to 8), GC (9 to 12).
-- Next: GD (13 to 17). Drafts of later groups may exist in the session scratchpad only; if lost, rebuild from PRACTICES_STATUS.md evidence specs in scripts/check_practices.py.
+- Done and VERIFIED by `kilamu verify`: P1, GA (practices 1 to 4), GB (5 to 8), GC (9 to 12), GD (13 to 17).
+- Next: GE (18 to 21). Patch script for GE was drafted in the scratchpad (apply_ge.py); if lost, rebuild from the evidence specs. Drafts of later groups may exist in the session scratchpad only; if lost, rebuild from PRACTICES_STATUS.md evidence specs in scripts/check_practices.py.
 - Blocked: nothing.
 - Baseline (2026-12-01, before any behaviour change, `npm run check`): typecheck clean; vitest 705 passed, 1 failed, 2 skipped (46 files, about 10 min under load). The failure, `tests/e2e/hud-statusline.test.ts` "keeps the execution segment when telemetry.db is unusable", passes when rerun alone: a pre-existing timing flake under load, not caused by this work.
 
