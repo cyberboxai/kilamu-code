@@ -5,7 +5,7 @@ Evidence is located by file and pattern. A practice is IMPLEMENTED only when its
 tagged `P<n>:` exists in `tests/practices/`; `scripts/check_all.sh` runs those checks.
 These checks prove conformance to the practices, not that Kilamu Code outperforms plain Claude Code.
 
-Summary: IMPLEMENTED 27, MISSING 1, PARTIAL 2.
+Summary: IMPLEMENTED 28, MISSING 1, PARTIAL 1.
 
 | # | Practice | Status | Evidence | Check | Note |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ Summary: IMPLEMENTED 27, MISSING 1, PARTIAL 2.
 | 24 | Short prompts, no duplicates or contradictions | IMPLEMENTED | `tests/practices/cost-prompts.test.ts:69` | `tests/practices/cost-prompts.test.ts` | contradiction detection is a heuristic (identical phrase after never/always); it misses reworded contradictions |
 | 25 | Cost per task and per resolved task | IMPLEMENTED | `src/cost/report.ts:8` | `tests/practices/cost-prompts.test.ts` | cost comes from statusline samples, else UNAVAILABLE; the summariser is tested on fixture logs |
 | 26 | Hooks block dangerous commands and secrets | IMPLEMENTED | `src/safety/guard.ts:18` | `tests/practices/guard.test.ts` |  |
-| 27 | Content is data, not instructions | PARTIAL | `src/core/redact.ts:91` | none | no tagged check |
+| 27 | Content is data, not instructions | IMPLEMENTED | `src/core/redact.ts:91` | `tests/practices/safety.test.ts` |  |
 | 28 | No editing tests or verifier to pass | IMPLEMENTED | `src/safety/guard.ts:15` | `tests/practices/guard.test.ts` |  |
 | 29 | Structured run logs | PARTIAL | `schemas/run-log.schema.json`<br>`src/observability/run-log.ts:55` | none | no tagged check; tokens per agent are logged as null with a reason: Claude Code does not expose them |
 | 30 | Final report format | MISSING | none | none | missing: skills/orchestrate/SKILL.md /What changed/ |
