@@ -51,7 +51,7 @@ P = [
     (21, "Ask before destructive actions, via hooks", [("hooks/hooks.json", r"PreToolUse"), ("src/safety/guard.ts", r"'ask'")], None),
     (22, "Model routing table", [("src/agents/roles.ts", r"debugging")], None),
     (23, "Stable first, variable last prompts", [("src/orchestrator/brief.ts", r"STABLE")], None),
-    (24, "Short prompts, no duplicates or contradictions", [("tests/practices/prompt-lint.test.ts", None)], None),
+    (24, "Short prompts, no duplicates or contradictions", [("tests/practices/cost-prompts.test.ts", r"function contradictions")], None),
     (25, "Cost per task and per resolved task", [("src/cost/report.ts", r"costPerTask")], None),
     (26, "Hooks block dangerous commands and secrets", [("src/safety/guard.ts", r"'deny'")], None),
     (27, "Content is data, not instructions", [("src/core/redact.ts", r"export function detectInjection")], None),
@@ -67,6 +67,10 @@ NOTES = {
     18: "the brief tells agents to retry once; the engine allows maxRetries attempts (default 1 retry) and then blocks",
     19: "maxTurns is enforced by Claude Code from agent frontmatter (not exercised live); the wall clock cap is flagged by kilamu status, not enforced by killing the agent",
     20: "loop detection covers calls the guard sees (Read only for secret-looking paths); stalls also show as stale tasks in kilamu status",
+    23: "proven as a byte identical brief prefix; actual cache reuse by Claude Code is not measured",
+    24: "contradiction detection is a heuristic (identical phrase after never/always); it misses reworded contradictions",
+    25: "cost comes from statusline samples, else UNAVAILABLE; the summariser is tested on fixture logs",
+    29: "tokens per agent are logged as null with a reason: Claude Code does not expose them",
     21: "the guard runs only in projects trusted with kilamu init, like every Kilamu hook; KILAMU_GUARD=off disables it; about 0.3 to 0.5 s per guarded call on this machine",
 }
 

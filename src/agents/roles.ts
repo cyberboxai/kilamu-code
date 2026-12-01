@@ -33,8 +33,11 @@ export const ROLE_DEFINITIONS: Record<AgentRole, RoleDefinition> = {
  * passed as the Agent tool `model` parameter — the documented per-invocation
  * override — so routing works without touching user settings.
  */
-export function modelForTask(task: Pick<TaskSpec, 'role' | 'taskClass'>, config: KilamuConfig): ModelAlias {
+export function modelForTask(task: Pick<TaskSpec, 'role' | 'taskClass'> & Partial<Pick<TaskSpec, 'complexity'>>, config: KilamuConfig): ModelAlias {
   const byClass = config.models[task.taskClass as TaskClass];
+  // Routing table (practice 22): large debugging is hard debugging and gets the strongest model, unless
+  // the configured model for debugging is already stronger or 'inherit'.
+  if (task.taskClass === 'debugging' && task.complexity === 'large' && (byClass === 'haiku' || byClass === 'sonnet')) return 'opus';
   return byClass ?? ROLE_DEFINITIONS[task.role].defaultModel;
 }
 

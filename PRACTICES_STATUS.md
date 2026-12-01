@@ -5,7 +5,7 @@ Evidence is located by file and pattern. A practice is IMPLEMENTED only when its
 tagged `P<n>:` exists in `tests/practices/`; `scripts/check_all.sh` runs those checks.
 These checks prove conformance to the practices, not that Kilamu Code outperforms plain Claude Code.
 
-Summary: IMPLEMENTED 23, MISSING 5, PARTIAL 2.
+Summary: IMPLEMENTED 27, MISSING 1, PARTIAL 2.
 
 | # | Practice | Status | Evidence | Check | Note |
 |---|---|---|---|---|---|
@@ -30,12 +30,12 @@ Summary: IMPLEMENTED 23, MISSING 5, PARTIAL 2.
 | 19 | Hard caps: turns, tokens, wall clock | IMPLEMENTED | `agents/developer.md:5`<br>`src/cost/policy.ts:68`<br>`src/core/config.ts:21` | `tests/practices/failure.test.ts` | maxTurns is enforced by Claude Code from agent frontmatter (not exercised live); the wall clock cap is flagged by kilamu status, not enforced by killing the agent |
 | 20 | Detect stalls and loops | IMPLEMENTED | `src/safety/guard.ts:14`<br>`src/cli/exec-commands.ts:238` | `tests/practices/failure.test.ts`<br>`tests/practices/guard.test.ts` | loop detection covers calls the guard sees (Read only for secret-looking paths); stalls also show as stale tasks in kilamu status |
 | 21 | Ask before destructive actions, via hooks | IMPLEMENTED | `hooks/hooks.json:2`<br>`src/safety/guard.ts:18` | `tests/practices/guard.test.ts` | the guard runs only in projects trusted with kilamu init, like every Kilamu hook; KILAMU_GUARD=off disables it; about 0.3 to 0.5 s per guarded call on this machine |
-| 22 | Model routing table | MISSING | none | none | missing: src/agents/roles.ts /debugging/ |
-| 23 | Stable first, variable last prompts | PARTIAL | `src/orchestrator/brief.ts:39` | none | no tagged check |
-| 24 | Short prompts, no duplicates or contradictions | MISSING | none | none | missing: tests/practices/prompt-lint.test.ts |
-| 25 | Cost per task and per resolved task | MISSING | none | none | missing: src/cost/report.ts /costPerTask/ |
+| 22 | Model routing table | IMPLEMENTED | `src/agents/roles.ts:38` | `tests/practices/cost-prompts.test.ts` |  |
+| 23 | Stable first, variable last prompts | IMPLEMENTED | `src/orchestrator/brief.ts:39` | `tests/practices/cost-prompts.test.ts` | proven as a byte identical brief prefix; actual cache reuse by Claude Code is not measured |
+| 24 | Short prompts, no duplicates or contradictions | IMPLEMENTED | `tests/practices/cost-prompts.test.ts:69` | `tests/practices/cost-prompts.test.ts` | contradiction detection is a heuristic (identical phrase after never/always); it misses reworded contradictions |
+| 25 | Cost per task and per resolved task | IMPLEMENTED | `src/cost/report.ts:8` | `tests/practices/cost-prompts.test.ts` | cost comes from statusline samples, else UNAVAILABLE; the summariser is tested on fixture logs |
 | 26 | Hooks block dangerous commands and secrets | IMPLEMENTED | `src/safety/guard.ts:18` | `tests/practices/guard.test.ts` |  |
 | 27 | Content is data, not instructions | PARTIAL | `src/core/redact.ts:91` | none | no tagged check |
 | 28 | No editing tests or verifier to pass | IMPLEMENTED | `src/safety/guard.ts:15` | `tests/practices/guard.test.ts` |  |
-| 29 | Structured run logs | MISSING | none | none | missing: schemas/run-log.schema.json, src/observability/run-log.ts /export function buildRunLog/ |
+| 29 | Structured run logs | PARTIAL | `schemas/run-log.schema.json`<br>`src/observability/run-log.ts:55` | none | no tagged check; tokens per agent are logged as null with a reason: Claude Code does not expose them |
 | 30 | Final report format | MISSING | none | none | missing: skills/orchestrate/SKILL.md /What changed/ |
