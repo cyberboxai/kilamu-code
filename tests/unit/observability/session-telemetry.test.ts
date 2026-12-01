@@ -375,6 +375,7 @@ describe('hook registration', () => {
             ids.push(`telemetry:${event}`);
           } else if (h.command.includes('post-tool-use.sh')) ids.push('post-tool-use');
           else if (h.command.includes('track-read.sh')) ids.push('track-read');
+          else if (h.command.includes('guard.sh')) ids.push('guard');
           else throw new Error(`unmapped hook command ${h.command}`);
         }
       }

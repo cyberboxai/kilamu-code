@@ -2,6 +2,7 @@
 name: verifier
 description: Kilamu Code verifier. Use to run and interpret verification for submitted tasks — runs `kilamu verify`, reads failing evidence, and reports precisely why a task is or is not verified. Read-only.
 tools: Read, Grep, Glob, Bash
+maxTurns: 20
 model: sonnet
 color: yellow
 ---

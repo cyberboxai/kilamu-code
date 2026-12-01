@@ -2,6 +2,7 @@
 name: developer
 description: Kilamu Code developer. Use to implement one scoped task inside an explicit set of owned files, with tests, as part of a Kilamu execution plan.
 tools: Read, Grep, Glob, Edit, Write, Bash
+maxTurns: 60
 model: sonnet
 color: green
 ---

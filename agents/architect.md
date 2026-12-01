@@ -2,6 +2,7 @@
 name: architect
 description: Kilamu Code architect. Use for design decisions that cross module boundaries — interfaces, data flow, module ownership, trade-offs — before implementation starts. Read-only; returns a design, not code changes.
 tools: Read, Grep, Glob, Bash
+maxTurns: 30
 model: opus
 color: purple
 ---

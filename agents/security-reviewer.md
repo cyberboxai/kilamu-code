@@ -2,6 +2,7 @@
 name: security-reviewer
 description: Kilamu Code security reviewer. Use for threat-focused review of a change or subsystem — injection, authn/authz boundaries, secrets exposure, unsafe deserialization, SSRF, path traversal, dependency risk. Read-only.
 tools: Read, Grep, Glob, Bash
+maxTurns: 40
 model: opus
 color: red
 ---

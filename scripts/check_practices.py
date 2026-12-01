@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -46,7 +47,7 @@ P = [
     (17, "Short chains, checkpoint after each step", [("src/execution/store.ts", r"checkpoint")], None),
     (18, "One retry, then orchestrator, then user", [("src/core/config.ts", r"maxRetries: 1,"), ("src/orchestrator/brief.ts", r"escalate")], None),
     (19, "Hard caps: turns, tokens, wall clock", [("agents/developer.md", r"^maxTurns:"), ("src/cost/policy.ts", r"shouldStop"), ("src/core/config.ts", r"maxTaskMinutes")], None),
-    (20, "Detect stalls and loops", [("src/safety/guard.ts", r"loop"), ("src/execution/store.ts", r"no diff progress")], None),
+    (20, "Detect stalls and loops", [("src/safety/guard.ts", r"loop"), ("src/cli/exec-commands.ts", r"no diff progress")], None),
     (21, "Ask before destructive actions, via hooks", [("hooks/hooks.json", r"PreToolUse"), ("src/safety/guard.ts", r"'ask'")], None),
     (22, "Model routing table", [("src/agents/roles.ts", r"debugging")], None),
     (23, "Stable first, variable last prompts", [("src/orchestrator/brief.ts", r"STABLE")], None),
@@ -63,6 +64,10 @@ P = [
 NOTES = {
     6: "merge and conflict report tested with real git worktrees; the Agent tool's worktree dispatch itself needs a model session (unverified)",
     8: "cap and queue enforced by the engine; backoff is a skill rule (Kilamu itself makes no API calls)",
+    18: "the brief tells agents to retry once; the engine allows maxRetries attempts (default 1 retry) and then blocks",
+    19: "maxTurns is enforced by Claude Code from agent frontmatter (not exercised live); the wall clock cap is flagged by kilamu status, not enforced by killing the agent",
+    20: "loop detection covers calls the guard sees (Read only for secret-looking paths); stalls also show as stale tasks in kilamu status",
+    21: "the guard runs only in projects trusted with kilamu init, like every Kilamu hook; KILAMU_GUARD=off disables it; about 0.3 to 0.5 s per guarded call on this machine",
 }
 
 
@@ -104,6 +109,17 @@ def evaluate() -> list[dict]:
             note = "; ".join(x for x in (note, NOTES[n]) if x)
         rows.append({"n": n, "title": title, "status": status, "evidence": hits, "checks": checks, "note": note})
     return rows
+
+
+def untracked_files(rows: list[dict]) -> list[str]:
+    """Evidence and check files that exist on disk but are not tracked by git (they would be lost on commit)."""
+    paths = sorted({e.split(":", 1)[0] for r in rows for e in r["evidence"]} | {c for r in rows for c in r["checks"]})
+    out = []
+    for p in paths:
+        res = subprocess.run(["git", "ls-files", "--error-unmatch", p], cwd=ROOT, capture_output=True)
+        if res.returncode != 0:
+            out.append(p)
+    return out
 
 
 def render(rows: list[dict]) -> str:
@@ -148,6 +164,10 @@ def main(argv: list[str]) -> int:
             open_rows = [r for r in rows if r["status"] not in FINAL]
             if open_rows:
                 print("not final: " + ", ".join(f"#{r['n']} {r['status']}" for r in open_rows), file=sys.stderr)
+                return 1
+            untracked = untracked_files(rows)
+            if untracked:
+                print("evidence or checks not tracked by git: " + ", ".join(untracked), file=sys.stderr)
                 return 1
         print("practices status: " + text.split("Summary: ", 1)[1].split("\n", 1)[0])
         return 0

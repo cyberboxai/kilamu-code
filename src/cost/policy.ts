@@ -48,6 +48,16 @@ export function estimateBudget(plan: PlanSpec, mode: ExecutionMode, teamSize: nu
   };
 }
 
+/**
+ * Wall-clock cap per task (practice 19). Minutes a RUNNING task has run past its last transition when
+ * that exceeds the cap, else null. The lead stops the task and reports instead of letting it run on.
+ */
+export function overWallClock(t: { status: string; updatedAt: string }, capMinutes: number, now = Date.now()): number | null {
+  if (t.status !== 'RUNNING') return null;
+  const minutes = Math.floor((now - Date.parse(t.updatedAt)) / 60_000);
+  return minutes > capMinutes ? minutes : null;
+}
+
 export interface StopDecision {
   stop: boolean;
   warn: boolean;

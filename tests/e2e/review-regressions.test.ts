@@ -136,7 +136,7 @@ describe('review regressions', { timeout: 240_000 }, () => {
 
   it('parses --json anywhere and keeps the database private', () => {
     k(['init']);
-    expect(JSON.parse(k(['config', '--json', 'get', 'execution.maxRetries']).out)).toBe(2);
+    expect(JSON.parse(k(['config', '--json', 'get', 'execution.maxRetries']).out)).toBe(1); // one retry by default (practice 18)
     expect(Array.isArray(JSON.parse(k(['execution', '--json']).out))).toBe(true);
     if (POSIX_MODES) expect(statSync(join(root, '.kilamu/state/execution.db')).mode & 0o077).toBe(0);
   });

@@ -6,7 +6,7 @@ import { oneLine } from '../core/redact.ts';
 import { formatTokens } from '../core/tokens.ts';
 import type { ExecutionRecord, PlanSpec, TaskRecord } from '../core/types.ts';
 import { assertArtifactId } from '../context/artifacts.ts';
-import { shouldStop } from '../cost/policy.ts';
+import { overWallClock, shouldStop } from '../cost/policy.ts';
 import { costReport, renderCostReport } from '../cost/report.ts';
 import { gitHead, MAX_CHECKED_PATHS, uncommittedPaths } from '../execution/git.ts';
 import { reconcileExecution, startCheckpointData } from '../execution/recovery.ts';
@@ -21,6 +21,7 @@ import { openTelemetryDb } from '../observability/session-telemetry/db.ts';
 import { scopeHooksToConfig } from '../observability/session-telemetry/observe.ts';
 import { TelemetryStore } from '../observability/session-telemetry/store.ts';
 import { mergeWriterBranches, renderMergeReport } from '../execution/merge.ts';
+import { noDiffProgress, ownedFingerprint } from '../execution/progress.ts';
 
 const STALE_MS = 30 * 60_000;
 
@@ -140,8 +141,10 @@ function statusText(app: App, s: ExecutionSummary): string {
   for (const t of s.tasks) {
     const stale = (t.status === 'RUNNING' || t.status === 'VERIFYING') && now - Date.parse(t.updatedAt) > STALE_MS ? '  (stale? no update for 30m)' : '';
     const vf = t.verifyFirst ? '  (verify first)' : '';
+    const over = overWallClock(t, app.rt.config.execution.maxTaskMinutes, now);
+    const cap = over === null ? '' : `  (OVER the ${app.rt.config.execution.maxTaskMinutes}m wall-clock cap: ${over}m; stop it and report)`;
     const last = app.executions.taskEvents(ex.id, t.id, 1)[0];
-    lines.push(`  ${t.id.padEnd(12)} ${t.status.padEnd(9)} ${t.role.padEnd(18)} ${oneLine(t.title, 100)}${stale}${vf}`);
+    lines.push(`  ${t.id.padEnd(12)} ${t.status.padEnd(9)} ${t.role.padEnd(18)} ${oneLine(t.title, 100)}${stale}${vf}${cap}`);
     if (last && ['BLOCKED', 'READY', 'FAILED'].includes(t.status) && last.actor !== 'planner') lines.push(`  ${''.padEnd(12)} └ ${oneLine(last.reason, 200)}`);
   }
   return lines.join('\n');
@@ -225,7 +228,19 @@ export async function cmdTask(app: App, argv: string[]): Promise<CommandResult> 
         assertArtifactId(a);
         app.artifacts.read(a, 1, 1); // throws if missing
       }
-      const t = store.submitTask(ex.id, id(), str(p, 'owner') ?? 'agent', req(p, 'summary', 'what changed, where, open issues'), arts);
+      const before = store.getTask(ex.id, id());
+      const fp = before.files.length ? ownedFingerprint(app.rt.paths.root, before.files) : null;
+      if (fp && before.attempts > 1) {
+        const earlier = app.events.tail({ executionId: ex.id, limit: 1000 })
+          .filter((e) => e.type === 'task.submitted' && e.taskId === before.id)
+          .map((e) => (e.data as { fingerprint?: string }).fingerprint);
+        if (noDiffProgress(earlier, fp)) {
+          store.blockTask(ex.id, before.id, 'kilamu', 'no diff progress: owned files are identical to an earlier submitted attempt; escalate instead of retrying');
+          throw new KilamuError('NO_PROGRESS', `Task ${before.id}: no diff progress since an earlier attempt (owned files unchanged). The task is BLOCKED: report the failing criteria to the lead.`);
+        }
+      }
+      const t = store.submitTask(ex.id, before.id, str(p, 'owner') ?? 'agent', req(p, 'summary', 'what changed, where, open issues'), arts);
+      app.events.emit('task.submitted', { fingerprint: fp, attempt: t.attempts }, { executionId: ex.id, taskId: t.id });
       return { data: t, text: `${taskLine(t)} — next: kilamu verify ${t.id}` };
     }
     case 'block': {
