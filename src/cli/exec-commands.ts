@@ -22,6 +22,7 @@ import { scopeHooksToConfig } from '../observability/session-telemetry/observe.t
 import { TelemetryStore } from '../observability/session-telemetry/store.ts';
 import { mergeWriterBranches, renderMergeReport } from '../execution/merge.ts';
 import { noDiffProgress, ownedFingerprint } from '../execution/progress.ts';
+import { buildRunLog } from '../observability/run-log.ts';
 
 const STALE_MS = 30 * 60_000;
 
@@ -357,6 +358,8 @@ export function cmdReport(app: App, argv: string[]): CommandResult {
     lines.push(`${t.id.padEnd(12)} ${t.status.padEnd(9)}${attested ? ' (includes ATTESTED criteria)' : ''} ${oneLine(t.title, 100)}`);
     for (const r of run?.results ?? []) lines.push(`    ${r.criterionId.padEnd(16)} ${r.status.padEnd(8)} ${r.status === 'PASS' ? '' : oneLine(r.detail, 200)}`.trimEnd());
   }
+  const notVerified = s.tasks.filter((t) => t.status !== 'VERIFIED' && t.status !== 'CANCELLED');
+  lines.push('', `Not verified: ${notVerified.length ? notVerified.map((t) => `${t.id} (${t.status})`).join(', ') : 'none'}`);
   const usage = measuredUsage(app, ex);
   const cost = costReport({ usage: app.usage, sessionId: ex.sessionId ?? app.lastSeenSessionId, executionStartedAt: ex.createdAt, verifiedTasks: s.verified, totalTasks: s.total });
   lines.push('', renderCostReport(cost));
@@ -366,7 +369,10 @@ export function cmdReport(app: App, argv: string[]): CommandResult {
   if (activity) lines.push('', activity.text);
   const final = ex.status === 'COMPLETED' ? (s.cancelled ? `PARTIAL — ${s.verified} VERIFIED, ${s.cancelled} CANCELLED` : 'VERIFIED') : ex.status;
   lines.push('', `FINAL STATUS: ${final}`);
-  return { data: { summary: s, cost, measuredTokens: usage, sessionActivity: activity?.data ?? null }, text: lines.join('\n') };
+  const transitions = Object.fromEntries(s.tasks.map((t) => [t.id, app.executions.taskEvents(ex.id, t.id, 200).reverse().map((e) => ({ to: e.to, at: e.at }))]));
+  const tools = (activity?.data as { tools?: { calls: number; failed: number; top?: Array<{ name: string; calls: number }> } } | undefined)?.tools ?? null;
+  const runLog = buildRunLog({ execution: ex, tasks: s.tasks, transitions, toolCalls: tools, tokens: cost.tokens, costUsd: cost.costUsd, final });
+  return { data: { summary: s, cost, measuredTokens: usage, sessionActivity: activity?.data ?? null, runLog }, text: lines.join('\n') };
 }
 
 /**
