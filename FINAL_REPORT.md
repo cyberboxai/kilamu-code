@@ -79,4 +79,4 @@ Every existing agent, skill and hook still loads and behaves as before outside t
 
 ## Cost
 
-Zero API cost: no model calls, no network. Verification time only: one full suite run takes about 6 to 7 minutes on this machine, and `kilamu verify` ran it once per group (11 runs including the retry), plus the final `check_all` run.
+The checks themselves cost nothing: no model calls, no network. The session that did the work used your subscription: `kilamu report` for the execution measured 220.9K tokens and $13.23 at list price (statusline `cost.total_cost_usd`, computed client side, not your bill on a subscription plan), $1.32 per task and per verified task over 10 tasks. These figures come from the new cost per task lines, so they are also live evidence that the lines work. Verification time only: one full suite run takes about 6 to 7 minutes on this machine, and `kilamu verify` ran it once per group (11 runs including the retry), plus the final `check_all` run.
