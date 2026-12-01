@@ -5,14 +5,14 @@ Evidence is located by file and pattern. A practice is IMPLEMENTED only when its
 tagged `P<n>:` exists in `tests/practices/`; `scripts/check_all.sh` runs those checks.
 These checks prove conformance to the practices, not that Kilamu Code outperforms plain Claude Code.
 
-Summary: MISSING 14, PARTIAL 16.
+Summary: IMPLEMENTED 4, MISSING 14, PARTIAL 12.
 
 | # | Practice | Status | Evidence | Check | Note |
 |---|---|---|---|---|---|
-| 1 | Agent count 3 to 8, distinct roles | PARTIAL | `src/agents/roles.ts:20` | none | no tagged check |
-| 2 | Complexity triage, only complex fans out | PARTIAL | `src/orchestrator/mode.ts:44`<br>`skills/orchestrate/SKILL.md:13` | none | no tagged check |
-| 3 | Specialists never spawn, delegation depth 2 | PARTIAL | `src/orchestrator/limits.ts:9`<br>`src/agents/roles.ts:16` | none | no tagged check |
-| 4 | WHEN description, least privilege, cheapest model | PARTIAL | `agents/researcher.md:5` | none | no tagged check |
+| 1 | Agent count 3 to 8, distinct roles | IMPLEMENTED | `src/agents/roles.ts:20` | `tests/practices/agents.test.ts` |  |
+| 2 | Complexity triage, only complex fans out | IMPLEMENTED | `src/orchestrator/mode.ts:44`<br>`skills/orchestrate/SKILL.md:13` | `tests/practices/orchestration.test.ts` |  |
+| 3 | Specialists never spawn, delegation depth 2 | IMPLEMENTED | `src/orchestrator/limits.ts:9`<br>`src/agents/roles.ts:16` | `tests/practices/agents.test.ts` |  |
+| 4 | WHEN description, least privilege, cheapest model | IMPLEMENTED | `agents/researcher.md:5` | `tests/practices/agents.test.ts` |  |
 | 5 | Parallel only for independent work | PARTIAL | `src/orchestrator/graph.ts:46` | none | no tagged check |
 | 6 | Parallel writers isolated, conflicts reported | MISSING | none | none | missing: src/execution/merge.ts /export function mergeWriterBranches/, skills/orchestrate/SKILL.md /worktree/ |
 | 7 | Breadth not depth, max chain length | PARTIAL | `src/orchestrator/limits.ts:15` | none | missing: src/orchestrator/graph.ts /MAX_CHAIN_LENGTH/ |

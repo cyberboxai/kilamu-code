@@ -12,17 +12,19 @@ export interface RoleDefinition {
   summary: string;
   /** Whether the role is allowed to modify files. */
   writes: boolean;
+  /** Whether the role may dispatch other agents. Only the lead does (practice 3, depth cap in limits.ts). */
+  canDelegate: boolean;
   defaultModel: ModelAlias;
 }
 
 export const ROLE_DEFINITIONS: Record<AgentRole, RoleDefinition> = {
-  lead: { role: 'lead', agentType: null, summary: 'Main session: plans, integrates, owns shared contracts', writes: true, defaultModel: 'inherit' },
-  architect: { role: 'architect', agentType: 'kilamu-code:architect', summary: 'Designs module boundaries and interfaces; read-only', writes: false, defaultModel: 'opus' },
-  researcher: { role: 'researcher', agentType: 'kilamu-code:researcher', summary: 'Finds facts in code/docs; returns cited summaries; read-only', writes: false, defaultModel: 'haiku' },
-  developer: { role: 'developer', agentType: 'kilamu-code:developer', summary: 'Implements a scoped task inside its owned files', writes: true, defaultModel: 'sonnet' },
-  'database-engineer': { role: 'database-engineer', agentType: 'kilamu-code:database-engineer', summary: 'Schemas, migrations, queries; owns DB files', writes: true, defaultModel: 'sonnet' },
-  'security-reviewer': { role: 'security-reviewer', agentType: 'kilamu-code:security-reviewer', summary: 'Threat-focused review; read-only', writes: false, defaultModel: 'opus' },
-  verifier: { role: 'verifier', agentType: 'kilamu-code:verifier', summary: 'Runs and interprets verification; read-only', writes: false, defaultModel: 'sonnet' },
+  lead: { role: 'lead', agentType: null, summary: 'Main session: plans, integrates, owns shared contracts', writes: true, canDelegate: true, defaultModel: 'inherit' },
+  architect: { role: 'architect', agentType: 'kilamu-code:architect', summary: 'Designs module boundaries and interfaces; read-only', writes: false, canDelegate: false, defaultModel: 'opus' },
+  researcher: { role: 'researcher', agentType: 'kilamu-code:researcher', summary: 'Finds facts in code/docs; returns cited summaries; read-only', writes: false, canDelegate: false, defaultModel: 'haiku' },
+  developer: { role: 'developer', agentType: 'kilamu-code:developer', summary: 'Implements a scoped task inside its owned files', writes: true, canDelegate: false, defaultModel: 'sonnet' },
+  'database-engineer': { role: 'database-engineer', agentType: 'kilamu-code:database-engineer', summary: 'Schemas, migrations, queries; owns DB files', writes: true, canDelegate: false, defaultModel: 'sonnet' },
+  'security-reviewer': { role: 'security-reviewer', agentType: 'kilamu-code:security-reviewer', summary: 'Threat-focused review; read-only', writes: false, canDelegate: false, defaultModel: 'opus' },
+  verifier: { role: 'verifier', agentType: 'kilamu-code:verifier', summary: 'Runs and interprets verification; read-only', writes: false, canDelegate: false, defaultModel: 'sonnet' },
 };
 
 /**

@@ -34,6 +34,19 @@ const MIN_PARALLELISM_TEAM = 1.6;
  */
 const MIN_WEIGHT_PER_TEAMMATE = 10;
 
+export type Triage = 'trivial' | 'standard' | 'complex';
+
+/**
+ * Complexity triage at the start of each task (practice 2). trivial: one small task, do it directly.
+ * standard: too small or too serial to pay for delegation, runs in the main session. complex: enough
+ * independent weight to fan out. Only complex work may leave SINGLE mode (unless execution.mode forces it).
+ */
+export function triage(plan: PlanSpec, analysis: GraphAnalysis = analyzeGraph(plan)): Triage {
+  if (plan.tasks.length <= 1 && analysis.totalWeight <= COMPLEXITY_WEIGHT.small) return 'trivial';
+  if (plan.tasks.length <= 1 || analysis.totalWeight < MIN_WEIGHT_FOR_DELEGATION || analysis.maxWidth <= 1) return 'standard';
+  return 'complex';
+}
+
 export function selectMode(input: ModeInputs, analysis: GraphAnalysis = analyzeGraph(input.plan)): ModeDecision {
   const { plan, teamsAvailable, maxParallelAgents } = input;
   const tasks = plan.tasks;
@@ -45,7 +58,9 @@ export function selectMode(input: ModeInputs, analysis: GraphAnalysis = analyzeG
   const readOnlyWidth = Math.max(0, ...analysis.levels.map((l) => l.filter((id) => !isWriting(byId.get(id)!)).length));
   const writingWeight = writing.reduce((s, t) => s + COMPLEXITY_WEIGHT[t.complexity], 0);
 
+  const level = triage(plan, analysis);
   const factors: ModeFactor[] = [
+    { name: 'triage', value: level, effect: 'only complex work may fan out' },
     { name: 'tasks', value: tasks.length, effect: 'more tasks → more potential parallelism' },
     { name: 'totalWeight', value: analysis.totalWeight, effect: `delegation considered only when ≥ ${MIN_WEIGHT_FOR_DELEGATION}` },
     { name: 'criticalPathWeight', value: analysis.criticalPathWeight, effect: 'lower → more parallel' },

@@ -10,8 +10,10 @@ Optimise for **verified engineering output per token**. You decompose the work, 
 
 **Plan before you change anything.** Orienting and drafting the plan (sections 1–2, including writing `.kilamu/cache/plan.json`) is fine, but do not edit or create any other file until `kilamu plan create` has succeeded and you know the mode. Work done before the plan cannot be dispatched, so the selected mode is never used. `plan create` notes owned files that already have uncommitted changes.
 
-## 0. Should you orchestrate?
-A single small change (one file, obvious fix, a question) → just do it, no plan. Orchestrate when there are ≥ 2 deliverables, cross-module work, or the user wants tracked progress.
+## 0. Triage first
+- **trivial** (one file, obvious fix, a question) → just do it, no plan.
+- **standard** (a few related changes, or strictly sequential work) → plan; `plan create` keeps it SINGLE and you do it.
+- **complex** (≥ 2 independent deliverables, cross-module work) → plan. Only complex work may fan out to subagents or a team; the engine's `triage` factor in `plan create` confirms it.
 
 ## 1. Orient cheaply
 1. `kilamu status` — if an ACTIVE execution matches this objective, use the `resume` skill instead of re-planning.
