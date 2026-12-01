@@ -1,6 +1,18 @@
 {
-  "description": "Kilamu Code lifecycle hooks: session recovery/orientation, compaction preservation, agent-team verification gate, and async local session telemetry for the HUD. Each hook is a fast local process; none calls a model.",
+  "description": "Kilamu Code lifecycle hooks: session recovery/orientation, compaction preservation, agent-team verification gate, a PreToolUse safety guard (dangerous commands, secrets, test weakening, loops), and async local session telemetry for the HUD. Each hook is a fast local process; none calls a model.",
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|MultiEdit|Write|NotebookEdit|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "hooks": [

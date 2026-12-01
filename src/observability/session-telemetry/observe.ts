@@ -14,7 +14,9 @@ import { KILAMU_HOOK_IDS, TelemetryStore } from './store.ts';
  */
 export function activeHookIds(config: KilamuConfig): string[] {
   return KILAMU_HOOK_IDS.filter((id) =>
-    id === 'track-read' ? config.context.trackReads
+    // The PreToolUse guard does not record its executions (it runs before every guarded call and must stay fast).
+    id === 'guard' ? false
+      : id === 'track-read' ? config.context.trackReads
       : id === 'post-tool-use' ? config.context.compressToolOutput
         : id.startsWith('telemetry:') ? config.telemetry.enabled : true);
 }

@@ -17,6 +17,8 @@ export interface KilamuConfig {
     mode: 'auto' | 'SINGLE' | 'SUBAGENT' | 'TEAM';
     maxParallelAgents: number;
     maxRetries: number;
+    /** Wall-clock cap per task attempt in minutes: a RUNNING task past it is flagged to stop and report. */
+    maxTaskMinutes: number;
     /** Default execution budget in estimated tokens. */
     defaultBudgetTokens: number;
     /** Fraction of budget reserved for verification. */
@@ -127,7 +129,8 @@ export const DEFAULT_CONFIG: KilamuConfig = {
   execution: {
     mode: 'auto',
     maxParallelAgents: 3,
-    maxRetries: 2,
+    maxRetries: 1,
+    maxTaskMinutes: 60,
     defaultBudgetTokens: 400_000,
     verificationReserve: 0.15,
   },
@@ -218,6 +221,9 @@ function validate(c: KilamuConfig): KilamuConfig {
   }
   if (!Number.isInteger(e.maxRetries) || e.maxRetries < 0 || e.maxRetries > 5) {
     throw new KilamuError('CONFIG_INVALID', 'execution.maxRetries must be an integer 0..5');
+  }
+  if (!Number.isInteger(e.maxTaskMinutes) || e.maxTaskMinutes < 1 || e.maxTaskMinutes > 1_440) {
+    throw new KilamuError('CONFIG_INVALID', 'execution.maxTaskMinutes must be an integer 1..1440');
   }
   if (e.verificationReserve < 0 || e.verificationReserve > 0.5) {
     throw new KilamuError('CONFIG_INVALID', 'execution.verificationReserve must be within 0..0.5');

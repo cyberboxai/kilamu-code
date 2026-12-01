@@ -1,0 +1,27 @@
+{
+ "expect": "$.files_in_scope[0]: expected string",
+ "handoff": {
+  "task_id": "T1",
+  "execution_id": "ex_fixture",
+  "role": "developer",
+  "goal": "Add a CSV export to the reports page, with tests.",
+  "objective": "CSV export for reports",
+  "inputs": [
+   "docs/reports.md"
+  ],
+  "constraints": [
+   "Modify only files_in_scope; report any other file that must change"
+  ],
+  "acceptance_criteria": [
+   "[T1.c1] command passes: npm test"
+  ],
+  "files_in_scope": [
+   {
+    "content": "..."
+   }
+  ],
+  "expected_output": "CSV export module with tests",
+  "status": "READY",
+  "context_budget_tokens": 8000
+ }
+}

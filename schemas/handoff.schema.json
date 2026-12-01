@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/cyberboxai/kilamu-code/schemas/handoff.schema.json",
+  "title": "Kilamu Code handoff",
+  "description": "What the lead hands to an agent for one task. Built by src/orchestrator/handoff.ts and validated before every dispatch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "execution_id", "role", "goal", "objective", "inputs", "constraints", "acceptance_criteria", "files_in_scope", "expected_output", "status", "context_budget_tokens"],
+  "properties": {
+    "task_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "execution_id": { "type": "string", "minLength": 1 },
+    "role": { "type": "string", "enum": ["lead", "architect", "researcher", "developer", "database-engineer", "security-reviewer", "verifier"] },
+    "goal": { "type": "string", "minLength": 1, "description": "The original user goal, verbatim." },
+    "objective": { "type": "string", "minLength": 1 },
+    "inputs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "constraints": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "acceptance_criteria": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "files_in_scope": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "expected_output": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "enum": ["CREATED", "WAITING", "READY", "RUNNING", "VERIFYING", "VERIFIED", "FAILED", "BLOCKED", "CANCELLED"] },
+    "context_budget_tokens": { "type": "integer", "minimum": 500, "maximum": 200000 }
+  }
+}

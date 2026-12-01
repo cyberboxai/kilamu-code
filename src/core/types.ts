@@ -102,6 +102,8 @@ export interface TaskSpec {
 
 export interface PlanSpec {
   objective: string;
+  /** The user's original request, verbatim; copied into every handoff (practice 12). */
+  goal?: string;
   tasks: TaskSpec[];
   /** Optional: execution-wide budget in estimated tokens. */
   budgetTokens?: number;
@@ -134,6 +136,8 @@ export interface ExecutionRecord {
   updatedAt: string;
   sessionId: string | null;
   baseCommit: string | null;
+  /** The user's original request, verbatim, when the plan recorded it. */
+  goal: string | null;
 }
 
 export interface ModeFactor {

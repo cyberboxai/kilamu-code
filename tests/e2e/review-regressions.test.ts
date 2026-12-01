@@ -99,7 +99,8 @@ describe('review regressions', { timeout: 240_000 }, () => {
 
   it('bounds retries, blocks self-attestation after release, and keeps verify idempotent', () => {
     k(['init']);
-    const p = plan({ objective: 'attest', tasks: [{ id: 'T1', files: ['a.js'], maxRetries: 1, acceptance: [{ kind: 'attestation', description: 'reviewed' }] }] });
+    writeFileSync(join(root, 'a.js'), ''); // the deterministic criterion every task now needs (practice 15)
+    const p = plan({ objective: 'attest', tasks: [{ id: 'T1', files: ['a.js'], maxRetries: 1, acceptance: [{ kind: 'attestation', description: 'reviewed' }, { kind: 'file_exists', path: 'a.js' }] }] });
     expect(k(['plan', 'create', '--file', p]).code).toBe(0);
     expect(k(['task', 'start', 'T1', '--owner', 'dev1']).code).toBe(0);
     expect(k(['task', 'release', 'T1', '--reason', 'stalled']).code).toBe(0);
@@ -135,7 +136,7 @@ describe('review regressions', { timeout: 240_000 }, () => {
 
   it('parses --json anywhere and keeps the database private', () => {
     k(['init']);
-    expect(JSON.parse(k(['config', '--json', 'get', 'execution.maxRetries']).out)).toBe(2);
+    expect(JSON.parse(k(['config', '--json', 'get', 'execution.maxRetries']).out)).toBe(1); // one retry by default (practice 18)
     expect(Array.isArray(JSON.parse(k(['execution', '--json']).out))).toBe(true);
     if (POSIX_MODES) expect(statSync(join(root, '.kilamu/state/execution.db')).mode & 0o077).toBe(0);
   });

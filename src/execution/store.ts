@@ -101,7 +101,14 @@ function toExec(r: ExecRow): ExecutionRecord {
     updatedAt: r.updated_at,
     sessionId: r.session_id,
     baseCommit: r.base_commit,
+    goal: planGoal(r.plan_json),
   };
+}
+
+/** The verbatim user goal stored with the plan (no schema change: it lives in plan_json). */
+function planGoal(planJson: string): string | null {
+  const g = parseJson<{ goal?: unknown }>(planJson, {}).goal;
+  return typeof g === 'string' && g.length ? g : null;
 }
 
 export interface TaskEvent {

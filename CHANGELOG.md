@@ -4,6 +4,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Multi-agent practices conformance.** 30 practices implemented, each with a zero cost check (`npm run check:all`, `scripts/check_practices.py`, `PRACTICES_STATUS.md`, `FINAL_REPORT.md`): complexity triage, delegation depth and chain length caps, `kilamu merge` for isolated writer branches, schema validated handoffs with the verbatim user goal, a PreToolUse safety guard (`hooks/guard.sh`, `KILAMU_GUARD=off` to disable), no diff progress detection, `maxTurns` per agent, a wall clock cap, cost per task, and a schema validated `runLog` in `kilamu report --json`.
 - **HUD documentation.** README section with output rendered by the implementation (sample statusline payload, test hook events), `docs/HUD_TROUBLESHOOTING.md`, and updates to PROGRESS, KNOWN_ISSUES, ARCHITECTURE, PLATFORM_RESEARCH, PLATFORM_COMPATIBILITY and TESTING. Verified live on 2026-11-30 in an interactive Claude Code 2.1.332 session: session telemetry from the async hooks, and the `KILAMU_SESSION_ID` export through `CLAUDE_ENV_FILE`.
 - **Terminal Intelligence and `kilamu hud`.**
   - `kilamu hud show` is a boxed session dashboard (views full, analytics and verbose) with a computed system status. `kilamu hud watch` redraws it live.
@@ -47,6 +48,9 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 - GitHub Actions CI: typecheck and tests on Linux and macOS × Node 22 and 24, plus `claude plugin validate`. Actions are SHA-pinned, with a read-only token.
 - First A/B benchmark run against plain Claude Code (`docs/benchmarks/ab-2026-11-26-07-11-19.{json,md}`). Results and caveats are in `docs/COST_ENGINE.md`.
 - `repository` and `homepage` in the plugin manifest. The README install instructions point at `cyberboxai/kilamu-code`.
+
+### Changed
+- Default `execution.maxRetries` is 1 (was 2). Attestation only tasks and dependency chains longer than 12 tasks are rejected at plan time. Large debugging tasks route to opus. See `FINAL_REPORT.md` for every behaviour change and how to revert it.
 
 ### Fixed
 - **Statusline refresh no longer pays fsyncs.** It wrote a usage sample to `execution.db` on most assistant messages (1–1.5 s of fsync, measured) and the session id on every refresh. Samples now go to `telemetry.db` (ADR-020 addendum), and the session id is written only when it changes. Samples recorded before the upgrade are not read, so an execution in progress counts its usage from the first new sample.

@@ -47,9 +47,10 @@ describe('validatePlan', () => {
     expect(validatePlan(p).some((i) => /cycle/.test(i.message))).toBe(true);
   });
 
-  it('warns on attestation-only tasks and writing tasks without owned files', () => {
+  it('rejects attestation-only tasks and warns on writing tasks without owned files', () => {
     const issues = validatePlan(plan([task('A', { files: [], acceptance: [{ id: 'x', kind: 'attestation', description: 'ok' }] })]));
-    expect(issues.filter((i) => i.severity === 'warning')).toHaveLength(2);
+    expect(issues.filter((i) => i.severity === 'error').map((i) => i.message).join()).toMatch(/deterministic criterion/);
+    expect(issues.filter((i) => i.severity === 'warning')).toHaveLength(1);
   });
 });
 

@@ -1,6 +1,7 @@
 import { KilamuError } from '../core/errors.ts';
 import { TASK_ID_PATTERN } from '../core/ids.ts';
 import type { AcceptanceCriterion, AgentRole, Complexity, PlanSpec, TaskClass, TaskSpec } from '../core/types.ts';
+import { MAX_CHAIN_LENGTH } from './limits.ts';
 
 /**
  * Plan validation and DAG analysis (directive §8.2, §8.3).
@@ -105,7 +106,10 @@ export function normalizePlan(raw: unknown, defaults: { maxRetries: number }): P
   if (budgetTokens !== undefined && (!Number.isInteger(budgetTokens) || budgetTokens < 1_000 || budgetTokens > 50_000_000)) {
     throw new KilamuError('PLAN_INVALID', 'Plan.budgetTokens must be an integer in 1000..50000000');
   }
-  return { objective: r.objective, tasks, ...(budgetTokens !== undefined ? { budgetTokens } : {}) };
+  if (r.goal !== undefined && (typeof r.goal !== 'string' || !r.goal.trim() || r.goal.length > 20_000)) {
+    throw new KilamuError('PLAN_INVALID', 'Plan.goal must be the non-empty user request, verbatim (at most 20000 characters)');
+  }
+  return { objective: r.objective, ...(typeof r.goal === 'string' ? { goal: r.goal } : {}), tasks, ...(budgetTokens !== undefined ? { budgetTokens } : {}) };
 }
 
 function normalizeFilePath(p: string): string {
@@ -167,7 +171,8 @@ export function validatePlan(plan: PlanSpec): PlanIssue[] {
     if (t.acceptance.length === 0) {
       issues.push({ severity: 'error', taskId: t.id, message: 'Task has no acceptance criteria; it could never be VERIFIED' });
     } else if (t.acceptance.every((c) => c.kind === 'attestation')) {
-      issues.push({ severity: 'warning', taskId: t.id, message: 'Only attestation criteria: result will be ATTESTED, not machine-verified' });
+      // Practice 15: review (LLM or human) complements deterministic checks, it never gates alone.
+      issues.push({ severity: 'error', taskId: t.id, message: 'Only attestation criteria: add at least one deterministic criterion (command, file_exists, file_contains or artifact); attestation complements checks, it never gates alone' });
     }
     if (WRITING_CLASSES.has(t.taskClass) && t.files.length === 0) {
       issues.push({ severity: 'warning', taskId: t.id, message: 'Writing task declares no owned files; conflict detection cannot protect it' });
@@ -181,8 +186,29 @@ export function validatePlan(plan: PlanSpec): PlanIssue[] {
   if (!issues.some((i) => i.severity === 'error')) {
     const cycle = findCycle(plan.tasks);
     if (cycle) issues.push({ severity: 'error', message: `Dependency cycle: ${cycle.join(' → ')}` });
+    else {
+      const chain = longestChain(plan.tasks);
+      if (chain > MAX_CHAIN_LENGTH) {
+        issues.push({ severity: 'error', message: `Dependency chain of ${chain} tasks exceeds the maximum of ${MAX_CHAIN_LENGTH}: scale in breadth (independent tasks) or split the objective` });
+      }
+    }
   }
   return issues;
+}
+
+/** Number of tasks on the longest dependency chain (acyclic graphs only). */
+export function longestChain(tasks: TaskSpec[]): number {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const memo = new Map<string, number>();
+  const depth = (id: string): number => {
+    const known = memo.get(id);
+    if (known !== undefined) return known;
+    const deps = (byId.get(id)?.dependsOn ?? []).filter((d) => byId.has(d));
+    const d = 1 + (deps.length ? Math.max(...deps.map(depth)) : 0);
+    memo.set(id, d);
+    return d;
+  };
+  return Math.max(0, ...tasks.map((t) => depth(t.id)));
 }
 
 /** Return one cycle as a list of ids, or null if the graph is acyclic. */

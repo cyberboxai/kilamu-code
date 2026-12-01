@@ -1,7 +1,7 @@
 {
   "name": "kilamu-code",
   "version": "0.1.0",
-  "description": "Kilamu Code — the intelligent multi-agent engineering system for Claude Code. Build More. Waste Less. Engineer Smarter.",
+  "description": "Kilamu Code \u2014 the intelligent multi-agent engineering system for Claude Code. Build More. Waste Less. Engineer Smarter.",
   "author": "Wilker Flores",
   "license": "MIT",
   "type": "module",
@@ -20,7 +20,9 @@
     "test:e2e": "vitest run tests/e2e",
     "bench": "node --disable-warning=ExperimentalWarning scripts/bench.ts",
     "validate:plugin": "claude plugin validate .",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "check:practices": "python3 -I scripts/check_practices.py --check",
+    "check:all": "sh scripts/check_all.sh"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",

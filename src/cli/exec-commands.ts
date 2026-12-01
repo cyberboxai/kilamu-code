@@ -6,7 +6,7 @@ import { oneLine } from '../core/redact.ts';
 import { formatTokens } from '../core/tokens.ts';
 import type { ExecutionRecord, PlanSpec, TaskRecord } from '../core/types.ts';
 import { assertArtifactId } from '../context/artifacts.ts';
-import { shouldStop } from '../cost/policy.ts';
+import { overWallClock, shouldStop } from '../cost/policy.ts';
 import { costReport, renderCostReport } from '../cost/report.ts';
 import { gitHead, MAX_CHECKED_PATHS, uncommittedPaths } from '../execution/git.ts';
 import { reconcileExecution, startCheckpointData } from '../execution/recovery.ts';
@@ -20,6 +20,9 @@ import type { CommandResult } from './output.ts';
 import { openTelemetryDb } from '../observability/session-telemetry/db.ts';
 import { scopeHooksToConfig } from '../observability/session-telemetry/observe.ts';
 import { TelemetryStore } from '../observability/session-telemetry/store.ts';
+import { mergeWriterBranches, renderMergeReport } from '../execution/merge.ts';
+import { noDiffProgress, ownedFingerprint } from '../execution/progress.ts';
+import { buildRunLog } from '../observability/run-log.ts';
 
 const STALE_MS = 30 * 60_000;
 
@@ -139,8 +142,10 @@ function statusText(app: App, s: ExecutionSummary): string {
   for (const t of s.tasks) {
     const stale = (t.status === 'RUNNING' || t.status === 'VERIFYING') && now - Date.parse(t.updatedAt) > STALE_MS ? '  (stale? no update for 30m)' : '';
     const vf = t.verifyFirst ? '  (verify first)' : '';
+    const over = overWallClock(t, app.rt.config.execution.maxTaskMinutes, now);
+    const cap = over === null ? '' : `  (OVER the ${app.rt.config.execution.maxTaskMinutes}m wall-clock cap: ${over}m; stop it and report)`;
     const last = app.executions.taskEvents(ex.id, t.id, 1)[0];
-    lines.push(`  ${t.id.padEnd(12)} ${t.status.padEnd(9)} ${t.role.padEnd(18)} ${oneLine(t.title, 100)}${stale}${vf}`);
+    lines.push(`  ${t.id.padEnd(12)} ${t.status.padEnd(9)} ${t.role.padEnd(18)} ${oneLine(t.title, 100)}${stale}${vf}${cap}`);
     if (last && ['BLOCKED', 'READY', 'FAILED'].includes(t.status) && last.actor !== 'planner') lines.push(`  ${''.padEnd(12)} └ ${oneLine(last.reason, 200)}`);
   }
   return lines.join('\n');
@@ -224,7 +229,19 @@ export async function cmdTask(app: App, argv: string[]): Promise<CommandResult> 
         assertArtifactId(a);
         app.artifacts.read(a, 1, 1); // throws if missing
       }
-      const t = store.submitTask(ex.id, id(), str(p, 'owner') ?? 'agent', req(p, 'summary', 'what changed, where, open issues'), arts);
+      const before = store.getTask(ex.id, id());
+      const fp = before.files.length ? ownedFingerprint(app.rt.paths.root, before.files) : null;
+      if (fp && before.attempts > 1) {
+        const earlier = app.events.tail({ executionId: ex.id, limit: 1000 })
+          .filter((e) => e.type === 'task.submitted' && e.taskId === before.id)
+          .map((e) => (e.data as { fingerprint?: string }).fingerprint);
+        if (noDiffProgress(earlier, fp)) {
+          store.blockTask(ex.id, before.id, 'kilamu', 'no diff progress: owned files are identical to an earlier submitted attempt; escalate instead of retrying');
+          throw new KilamuError('NO_PROGRESS', `Task ${before.id}: no diff progress since an earlier attempt (owned files unchanged). The task is BLOCKED: report the failing criteria to the lead.`);
+        }
+      }
+      const t = store.submitTask(ex.id, before.id, str(p, 'owner') ?? 'agent', req(p, 'summary', 'what changed, where, open issues'), arts);
+      app.events.emit('task.submitted', { fingerprint: fp, attempt: t.attempts }, { executionId: ex.id, taskId: t.id });
       return { data: t, text: `${taskLine(t)} — next: kilamu verify ${t.id}` };
     }
     case 'block': {
@@ -319,6 +336,15 @@ export async function cmdRecover(app: App, argv: string[]): Promise<CommandResul
   return { data: reports, text: lines.join('\n') || 'No ACTIVE executions.' };
 }
 
+/** Merge parallel writers' branches into the current branch; conflicts are aborted and reported (practice 6). */
+export async function cmdMerge(app: App, argv: string[]): Promise<CommandResult> {
+  const p = parse(argv, {});
+  const outcomes = await mergeWriterBranches(app.rt.paths.root, p.positionals);
+  app.events.emit('merge.writers', { outcomes });
+  const failed = outcomes.filter((o) => o.status !== 'merged').length;
+  return { data: { outcomes }, text: renderMergeReport(outcomes), exitCode: failed ? 1 : 0 };
+}
+
 export function cmdReport(app: App, argv: string[]): CommandResult {
   const p = parse(argv, {});
   const ex = app.executions.resolveExecution(p.positionals[0]);
@@ -332,6 +358,8 @@ export function cmdReport(app: App, argv: string[]): CommandResult {
     lines.push(`${t.id.padEnd(12)} ${t.status.padEnd(9)}${attested ? ' (includes ATTESTED criteria)' : ''} ${oneLine(t.title, 100)}`);
     for (const r of run?.results ?? []) lines.push(`    ${r.criterionId.padEnd(16)} ${r.status.padEnd(8)} ${r.status === 'PASS' ? '' : oneLine(r.detail, 200)}`.trimEnd());
   }
+  const notVerified = s.tasks.filter((t) => t.status !== 'VERIFIED' && t.status !== 'CANCELLED');
+  lines.push('', `Not verified: ${notVerified.length ? notVerified.map((t) => `${t.id} (${t.status})`).join(', ') : 'none'}`);
   const usage = measuredUsage(app, ex);
   const cost = costReport({ usage: app.usage, sessionId: ex.sessionId ?? app.lastSeenSessionId, executionStartedAt: ex.createdAt, verifiedTasks: s.verified, totalTasks: s.total });
   lines.push('', renderCostReport(cost));
@@ -341,7 +369,10 @@ export function cmdReport(app: App, argv: string[]): CommandResult {
   if (activity) lines.push('', activity.text);
   const final = ex.status === 'COMPLETED' ? (s.cancelled ? `PARTIAL — ${s.verified} VERIFIED, ${s.cancelled} CANCELLED` : 'VERIFIED') : ex.status;
   lines.push('', `FINAL STATUS: ${final}`);
-  return { data: { summary: s, cost, measuredTokens: usage, sessionActivity: activity?.data ?? null }, text: lines.join('\n') };
+  const transitions = Object.fromEntries(s.tasks.map((t) => [t.id, app.executions.taskEvents(ex.id, t.id, 200).reverse().map((e) => ({ to: e.to, at: e.at }))]));
+  const tools = (activity?.data as { tools?: { calls: number; failed: number; top?: Array<{ name: string; calls: number }> } } | undefined)?.tools ?? null;
+  const runLog = buildRunLog({ execution: ex, tasks: s.tasks, transitions, toolCalls: tools, tokens: cost.tokens, costUsd: cost.costUsd, final });
+  return { data: { summary: s, cost, measuredTokens: usage, sessionActivity: activity?.data ?? null, runLog }, text: lines.join('\n') };
 }
 
 /**

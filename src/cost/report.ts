@@ -5,7 +5,9 @@ import type { UsageStore } from './usage.ts';
 export interface CostReport {
   tokens: LabeledValue;
   costUsd: LabeledValue;
+  costPerTask: LabeledValue;
   costPerVerifiedTask: LabeledValue;
+  tokensPerTask: LabeledValue;
   tokensPerVerifiedTask: LabeledValue;
   notes: string[];
 }
@@ -26,7 +28,9 @@ export function costReport(deps: CostReportDeps): CostReport {
   const none = (why: string): CostReport => ({
     tokens: unavailable(why),
     costUsd: unavailable(why),
+    costPerTask: unavailable(why),
     costPerVerifiedTask: unavailable(why),
+    tokensPerTask: unavailable(why),
     tokensPerVerifiedTask: unavailable(why),
     notes: [why, ...notes],
   });
@@ -42,10 +46,15 @@ export function costReport(deps: CostReportDeps): CostReport {
   const v = deps.verifiedTasks;
   const perTask = (val: LabeledValue, name: string): LabeledValue =>
     v > 0 && val.value !== null ? measured(val.value / v, `${val.source} / verified tasks`) : unavailable(v > 0 ? val.source : `${name}: no verified tasks`);
+  const n = deps.totalTasks;
+  const perAll = (val: LabeledValue, name: string): LabeledValue =>
+    n > 0 && val.value !== null ? measured(val.value / n, `${val.source} / all tasks`) : unavailable(n > 0 ? val.source : `${name}: no tasks`);
   return {
     tokens,
     costUsd,
+    costPerTask: perAll(costUsd, 'cost'),
     costPerVerifiedTask: perTask(costUsd, 'cost'),
+    tokensPerTask: perAll(tokens, 'tokens'),
     tokensPerVerifiedTask: perTask(tokens, 'tokens'),
     notes,
   };
@@ -59,7 +68,9 @@ export function renderCostReport(r: CostReport): string {
   return [
     line('Tokens', r.tokens, (n) => formatTokens(n)),
     line('Cost (USD, list price)', r.costUsd, (n) => `$${n.toFixed(4)}`),
+    line('Cost per task', r.costPerTask, (n) => `$${n.toFixed(4)}`),
     line('Cost per verified task', r.costPerVerifiedTask, (n) => `$${n.toFixed(4)}`),
+    line('Tokens per task', r.tokensPerTask, (n) => formatTokens(n)),
     line('Tokens per verified task', r.tokensPerVerifiedTask, (n) => formatTokens(n)),
     ...r.notes.map((n) => `note: ${n}`),
   ].join('\n');

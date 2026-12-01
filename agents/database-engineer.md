@@ -2,6 +2,7 @@
 name: database-engineer
 description: Kilamu Code database engineer. Use for schema design, migrations, query changes and data-impact analysis (e.g. "what breaks if this column changes") within owned DB files.
 tools: Read, Grep, Glob, Edit, Write, Bash
+maxTurns: 60
 model: sonnet
 color: orange
 ---

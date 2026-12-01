@@ -1,0 +1,103 @@
+{
+ "expect": "$.steps[0].duration_ms: expected integer or null",
+ "log": {
+  "schema": "kilamu.run-log/1",
+  "execution_id": "ex_fixture1",
+  "objective": "Fixture objective",
+  "goal": "Fixture goal, verbatim.",
+  "mode": "SUBAGENT",
+  "status": "ACTIVE",
+  "started_at": "2026-11-30T10:00:00.000Z",
+  "agents": [
+   {
+    "agent": "kilamu-code:developer",
+    "role": "developer",
+    "tasks": [
+     "T1",
+     "T2",
+     "T3"
+    ],
+    "tokens": null
+   }
+  ],
+  "tokens_per_agent_note": "UNAVAILABLE: Claude Code does not expose token usage per subagent; tokens are reported per run.",
+  "handoffs": [
+   {
+    "task_id": "T1",
+    "to": "kilamu-code:developer",
+    "at": "2026-11-30T10:01:00.000Z",
+    "files_in_scope": [
+     "src/t1.ts"
+    ]
+   },
+   {
+    "task_id": "T2",
+    "to": "kilamu-code:developer",
+    "at": "2026-11-30T10:01:00.000Z",
+    "files_in_scope": [
+     "src/t2.ts"
+    ]
+   },
+   {
+    "task_id": "T3",
+    "to": "kilamu-code:developer",
+    "at": "2026-11-30T10:01:00.000Z",
+    "files_in_scope": [
+     "src/t3.ts"
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "task_id": "T1",
+    "role": "developer",
+    "status": "VERIFIED",
+    "attempts": 1,
+    "started_at": "2026-11-30T10:01:00.000Z",
+    "ended_at": "2026-11-30T10:05:00.000Z",
+    "duration_ms": "4m"
+   },
+   {
+    "task_id": "T2",
+    "role": "developer",
+    "status": "VERIFIED",
+    "attempts": 1,
+    "started_at": "2026-11-30T10:01:00.000Z",
+    "ended_at": "2026-11-30T10:05:00.000Z",
+    "duration_ms": 240000
+   },
+   {
+    "task_id": "T3",
+    "role": "developer",
+    "status": "BLOCKED",
+    "attempts": 2,
+    "started_at": "2026-11-30T10:01:00.000Z",
+    "ended_at": "2026-11-30T10:05:00.000Z",
+    "duration_ms": 240000
+   }
+  ],
+  "tool_calls": {
+   "total": 42,
+   "failed": 1,
+   "by_tool": [
+    {
+     "name": "Bash",
+     "calls": 20
+    },
+    {
+     "name": "Edit",
+     "calls": 12
+    }
+   ]
+  },
+  "tokens": 150000,
+  "cost_usd": 0.9,
+  "cost_label": "MEASURED",
+  "outcome": {
+   "total": 3,
+   "verified": 2,
+   "cancelled": 0,
+   "final": "ACTIVE"
+  }
+ }
+}

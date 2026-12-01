@@ -2,6 +2,7 @@
 name: researcher
 description: Kilamu Code researcher. Use for isolated fact-finding — locating code, tracing how something works, reading docs or logs — that should return a short cited summary instead of flooding the main context. Read-only.
 tools: Read, Grep, Glob, Bash
+maxTurns: 25
 model: haiku
 color: cyan
 ---
