@@ -1,0 +1,7 @@
+Several call graph and impact problems remain in src/knowledge:
+
+1. A regex literal inside a template interpolation makes the TS/JS lexer swallow the rest of the file, for example return `'${s.replace(/'/g, "\\'")}'`; or a regex containing a backtick inside `${}`. The function's range is wrong and later calls are lost.
+2. In the JVM extractor, a Kotlin backtick function name containing `${`, such as fun `handles ${ open brace`() {}, is treated as a template. The class range breaks and later symbols such as `Other.run` disappear.
+3. Expression-bodied arrows spanning several lines end in the wrong place. `export const double = (x) =>` followed by `  x * 2` should span both lines; `export const fmt = (x) => format(` followed by `  x,` and `)` should span three lines with the `format(` call attributed to `fmt`. Top-level calls after them must not be attributed to them.
+4. Multi-line JSX text (a `<p>` with `sum(a, b)` on its own line) and object-literal members whose parameter list spans several lines (`sum(` ... `) { return x; }`) are reported as calls. A comparison such as `if (a < b && c > d) sum(1);` in a .tsx file is not JSX, and that call must still count.
+5. `KnowledgeGraph.impact` loses dependents when a symbol has many callers. With 300 files calling `hot()`, plus 5 files that import `hot` without calling it, each imported by another file, `impact('hot', { limit: 1000 })` must still include all 5 of those further files.
