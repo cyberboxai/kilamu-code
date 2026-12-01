@@ -1,6 +1,6 @@
 # Kilamu HUD
 
-The Kilamu HUD is a statusline for Claude Code. It shows the session's model, effort, context and usage limits from Claude Code, git state, and, in projects where `kilamu init` ran, real session counters (tools, skills, MCP, subagents, teammates, Kilamu hooks) and the active Kilamu execution. Every value has a documented source ([STATUSLINE_DATA_SOURCES.md](STATUSLINE_DATA_SOURCES.md)); a value that is not available is hidden, never estimated.
+The Kilamu HUD is a three line statusline for Claude Code. It shows the Kilamu Code version and git state, the session's model, effort, usage limits, context and cost from Claude Code, and, in projects where `kilamu init` ran, real session counters (tools, skills, MCP, subagents, Kilamu hooks). Every value has a documented source ([STATUSLINE_DATA_SOURCES.md](STATUSLINE_DATA_SOURCES.md)); a value that is not available is shown as `?`, never estimated.
 
 ## Install
 
@@ -32,52 +32,79 @@ kilamu hud setup | uninstall                      = kilamu statusline install | 
 
 The `/kilamu-code:hud` skill maps requests such as "show the Kilamu dashboard", "show active agents" or "switch the HUD to minimal" to these commands.
 
-## Presets
+## Layout
 
-**minimal**: one line.
+The `focused` (default) and `full` presets always start with these three lines, in this order:
 
 ```text
-[KILAMU v0.1.0] | Opus 5.5 | ctx:25% | branch:main
+[KILAMU v0.1.0] branch:main +2 !3 ?1 ↑1
+Model: Opus 5.5 | effort:high | thinking:on | 5h:[████░░░░]49%(9m) | 7d:[███████░]87%(4d11h) | session:3h46m | ctx:[████░░░░░░]38% 380K/1.0M | ~$19 | cache:99%
+🔧235 | fail:2 | SKL:1 | MCP:0 | 🤖0 | SUB:0 | HOOK:3/12
 ```
 
-**focused** (default):
+1. **Identity and git**: the installed Kilamu Code version (from `.claude-plugin/plugin.json`), the branch and its git symbols, separated by spaces.
+2. **Model, limits and session**: model, effort, thinking, the 5 hour and 7 day usage windows (used share and time until reset), session duration, context (used share, used/max tokens), Claude Code's cost estimate and the cache read share.
+3. **Activity counters** for this session (initialised projects only), with `TEAM:` added at the end once a teammate was observed.
+
+Below them, while a Kilamu execution exists, a fourth line shows it:
 
 ```text
-[KILAMU v0.1.0] | branch:perf/ab-bench-v2 | CC v2.1.332
-Model: Opus 5.5 | effort:high | thinking:on
-5h:[███░░░░░]36%(2h25m) | 7d:[████████]100%(2d11h)
-session:8h14m | ctx:[███░░░░░░░]25% 50K/200K | ~$0.42 | cache:91%
-🔧213 | fail:6 | SKL:4 | MCP:3 | 🤖1 | SUB:5 | HOOK:8/12
 exec:Implement authentication | TASK:2/4 | AGT:1 | blocked:1 | budget:64%
 ```
 
-**full**: focused plus the latest request's tokens, API time and lines changed, a counters detail line, and the running agents. Missing values show as `n/a` here instead of being hidden.
+**full** adds the latest request's tokens, API time and lines changed, a counters detail row, and the running agents:
 
 ```text
-in:36K | out:3.0K | cache-read:12K | cache-write:2.0K | API:3m | +120/-30
-tools 213 (207 ok, 6 failed) | skills 4/9 calls | MCP 3 srv 18 calls 1 err | hooks 34 runs
-● Explore 2m | ● T3:developer
+in:1.0K | out:2.0K | cache-read:376K | cache-write:3.0K | API:10m | +10/-2
+tools 235 (233 ok, 2 failed) | skills 1/1 calls | hooks 40 runs
+● Explore 2m
 ```
 
-Lines appear only when they have content: no `5h`/`7d` line without rate-limit data (claude.ai subscribers only), no counters line outside initialised projects, no `exec` line without an active execution. The examples show illustrative values.
+**minimal** is one line:
+
+```text
+[KILAMU v0.1.0] | Opus 5.5 | ctx:38% | branch:main +2 !3 ?1 ↑1
+```
+
+Line 1 separates its fields with spaces; every other line uses ` | `. A value that cannot be obtained is shown as `?` (`n/a` for the usage limits), never estimated. The values above are illustrative. Hide a field with `hud.show` (see Configuration).
+
+### Git symbols
+
+| Symbol | Meaning |
+|---|---|
+| `+N` | staged files |
+| `!N` | modified files, not staged |
+| `?N` | untracked entries (a new directory counts once) |
+| `↑N` / `↓N` | commits ahead of / behind the upstream |
+| `=N` | files with merge conflicts |
+| `$N` | stashes |
+| `✓` | shown alone: clean working tree, nothing ahead or behind (or no upstream to compare with), no stash |
+| `branch:@1a2b3c4` | detached HEAD (short commit) |
+| `branch:n/a` | not a git repository |
+| `branch:main` (no symbols) | state not measured: an uninitialised project, or the probe failed (for example a timeout in a very large tree) |
+
+Zero counts are hidden. Branch names longer than 24 cells end in `…`. In projects where `kilamu init` has not run, only the branch is shown (see Git and untrusted repositories). With `hud.glyphs` `ascii`, ahead/behind are `^`/`v` and clean is `ok`.
 
 ## Reading the counters
 
 | Shown | Meaning |
 |---|---|
-| `🔧213` (`tools:213`) | Tool calls this session, main thread and subagents, each `tool_use_id` once |
-| `fail:6` | Of those, failed calls (shown only when there are any) |
-| `SKL:4` | Distinct skills used (Skill tool or slash command) |
-| `MCP:3` | Distinct MCP servers actually called |
-| `🤖1` (`active:1`) | Subagents running now |
-| `SUB:5` | Subagents spawned this session |
+| `🔧235` (`tools:235`) | Tool calls this session, main thread and subagents, each `tool_use_id` once |
+| `fail:2` | Of those, failed calls (red when above zero) |
+| `SKL:1` | Skill invocations (Skill tool or slash command), each one counted |
+| `MCP:0` | MCP tool calls |
+| `🤖0` (`active:0`) | Subagents running now |
+| `SUB:0` | Subagents spawned this session |
+| `HOOK:3/12` | Distinct Kilamu hooks that fired / Kilamu hooks enabled by your config (12 by default; read tracking and output compression are opt-in). Hooks of other plugins and settings are not observable |
 | `TEAM:1/2` | Teammates active / seen (only once a teammate was observed) |
-| `HOOK:8/12` | Distinct Kilamu hooks that ran / enabled by your config (12 by default; read tracking and output compression are opt-in) |
 | `TASK:2/4` | Kilamu execution tasks verified / total |
 | `AGT:1` | Kilamu execution tasks running now |
+| `blocked:1` | Kilamu execution tasks blocked |
 | `budget:64%` | Share of the execution's token budget left |
 
-Colours: green for healthy, amber from 70% (context from 70%, red from 85%), red from 90%. `~` marks Claude Code's own cost estimate.
+Outside initialised projects (or with `telemetry.enabled` false) the counters show `?`.
+
+Colours: usage bars and their percentage (5h, 7d, ctx) are green below 60%, yellow from 60% to 85%, red above 85%, judged on the percentage shown (85.4% prints `85%` and is yellow). `fail` is red when above zero; the counters are otherwise neutral. `NO_COLOR` turns colours off. `~` marks Claude Code's own cost estimate.
 
 ## Configuration
 
@@ -103,7 +130,8 @@ HUD settings are layered: defaults, then your user file `~/.config/kilamu-code/c
 
 Per project: `kilamu config set hud.preset full`. The user file accepts only the `hud` section.
 
-- **preset**: `minimal`, `focused` or `full`.
+- **preset**: `minimal`, `focused` or `full` (see Layout).
+- **show**: `false` hides that field. `claudeVersion` no longer affects the statusline (Claude Code's version is not shown).
 - **glyphs**: `auto`, `emoji`, `unicode` or `ascii`. `auto` uses ASCII where Unicode is unlikely to render (`TERM=linux` or `dumb`, a non-UTF-8 locale, the legacy Windows console), Unicode without emoji inside tmux/screen (emoji widths differ there and misalign lines), and emoji otherwise.
 - **colors**: ANSI colours. `NO_COLOR` (any value) and `FORCE_COLOR=0` always turn them off.
 - **gitTtlSec**: how long a git probe is reused (0 probes on every refresh).
@@ -111,7 +139,7 @@ Per project: `kilamu config set hud.preset full`. The user file accepts only the
 
 ## Width
 
-The HUD reads `COLUMNS` (Claude Code's statusline input has no width field) and keeps 4 columns of margin. Lines wrap at the `|` separators; a single segment wider than the terminal is cut with `…`. Without `COLUMNS` lines are not wrapped.
+The HUD reads `COLUMNS` (Claude Code's statusline input has no width field) and keeps 4 columns of margin. A line wider than that drops whole fields from its right end; a field is never cut in half (only a first field that alone exceeds the width is shortened with `…`). Emoji count as two cells; `█ ░ ↑ ↓ ✓ …` as one. Without `COLUMNS` nothing is dropped.
 
 ## Cost
 
@@ -119,6 +147,6 @@ No model calls, no network. Per refresh: Claude Code's JSON is parsed; git is pr
 
 ## Git and untrusted repositories
 
-`git status` honours the repository's own configuration, including filter drivers that run commands. So the full probe (one `git status --porcelain=v2 --branch --untracked-files=no`, cached `gitTtlSec`, untracked files not scanned) runs only in the repository of a project where you ran `kilamu init`, and only when the session's directory is inside that project and not inside a nested repository. Everywhere else the HUD reads the branch name from `.git/HEAD` without starting git, and shows no changed-file or ahead/behind counts.
+`git status` honours the repository's own configuration, including filter drivers that run commands. So the full probe (one `git status --porcelain=v2 --branch --show-stash --untracked-files=normal`, cached `gitTtlSec`) runs only in the repository of a project where you ran `kilamu init`, and only when the session's directory is inside that project and not inside a nested repository. Everywhere else the HUD reads the branch name from `.git/HEAD` without starting git, and shows no git symbols (no `✓` either, since the state was not measured).
 
 Problems: [HUD_TROUBLESHOOTING.md](HUD_TROUBLESHOOTING.md).

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bar, countdown, duration, estUsd, tokens } from '../../../src/observability/hud/format.ts';
-import { parsePorcelainV2 } from '../../../src/observability/hud/git.ts';
-import { ALL_SHOWN, renderHud, type HudModel, type LayoutOptions } from '../../../src/observability/hud/layout.ts';
+import { ALL_SHOWN, cacheReadShare, renderHud, type HudModel, type LayoutOptions } from '../../../src/observability/hud/layout.ts';
 import { parseNative } from '../../../src/observability/hud/native.ts';
-import { detectGlyphMode, GLYPHS, resolveColor, visibleWidth } from '../../../src/observability/hud/theme.ts';
+import { detectGlyphMode, GLYPHS, resolveColor, usageTone, visibleWidth } from '../../../src/observability/hud/theme.ts';
 import type { TelemetrySnapshot } from '../../../src/observability/session-telemetry/store.ts';
 
 const NOW = Date.parse('2026-11-30T12:00:00Z');
@@ -37,7 +36,7 @@ function snap(over: Partial<TelemetrySnapshot> = {}): TelemetrySnapshot {
 function model(over: Partial<HudModel> = {}, payload: unknown = FULL_PAYLOAD): HudModel {
   return {
     nowMs: NOW, kilamuVersion: '0.1.0', native: parseNative(payload),
-    git: { branch: 'perf/ab-bench-v2', detached: false, changed: 0, ahead: null, behind: null },
+    git: { branch: 'perf/ab-bench-v2', detached: false, changed: 0, ahead: null, behind: null, staged: 0, modified: 0, untracked: 0, conflicts: 0, stashes: 0 },
     telemetry: { state: 'on', snapshot: snap() }, execution: null, budgetPct: null, ...over,
   };
 }
@@ -92,6 +91,9 @@ describe('format', () => {
     expect(tokens(1_500)).toBe('1.5K');
     expect(tokens(2_000_000)).toBe('2.0M');
     expect(estUsd(0.4234)).toBe('~$0.42');
+    expect(estUsd(9.994)).toBe('~$9.99');
+    expect(estUsd(9.996)).toBe('~$10'); // whole dollars from 10, after rounding to cents
+    expect(estUsd(19.2)).toBe('~$19');
   });
 });
 
@@ -120,88 +122,96 @@ describe('theme', () => {
 });
 
 describe('renderHud', () => {
-  it('focused: identity, model, limits, session and counters, no estimates', () => {
-    const out = renderHud(model(), opts());
-    expect(out.split('\n')).toEqual([
-      '[KILAMU v0.1.0] | branch:perf/ab-bench-v2 | CC v2.1.332',
-      'Model: Opus 5.5 | effort:high | thinking:on',
-      '5h:[███░░░░░]36%(2h25m) | 7d:[████████]100%(2d11h)',
-      'session:8h14m | ctx:[███░░░░░░░]25% 50K/200K | ~$0.42 | cache:91%',
-      '🔧213 | fail:6 | SKL:4 | MCP:3 | 🤖1 | SUB:5 | HOOK:8/14',
+  it('renders exactly three lines in the spec order (golden cases: hud-golden.test.ts)', () => {
+    expect(renderHud(model(), opts()).split('\n')).toEqual([
+      '[KILAMU v0.1.0] branch:perf/ab-bench-v2 ✓',
+      'Model: Opus 5.5 | effort:high | thinking:on | 5h:[███░░░░░]36%(2h25m) | 7d:[████████]100%(2d11h) | session:8h14m | ctx:[███░░░░░░░]25% 50K/200K | ~$0.42 | cache:24%',
+      '🔧213 | fail:6 | SKL:9 | MCP:18 | 🤖1 | SUB:5 | HOOK:8/14',
     ]);
   });
 
-  it('minimal: one line', () => {
-    expect(renderHud(model(), opts({ preset: 'minimal' }))).toBe('[KILAMU v0.1.0] | Opus 5.5 | ctx:25% | branch:perf/ab-bench-v2');
+  it('minimal is one line; full keeps the three lines and adds detail rows below them', () => {
+    expect(renderHud(model(), opts({ preset: 'minimal' }))).toBe('[KILAMU v0.1.0] | Opus 5.5 | ctx:25% | branch:perf/ab-bench-v2 ✓');
+    const focused = renderHud(model(), opts()).split('\n');
+    const full = renderHud(model(), opts({ preset: 'full', glyphs: GLYPHS.ascii })).split('\n');
+    expect(full.slice(0, 3)).toEqual(renderHud(model(), opts({ glyphs: GLYPHS.ascii })).split('\n'));
+    expect(focused).toHaveLength(3);
+    expect(full.slice(3)).toEqual([
+      'in:36K | out:3.0K | cache-read:12K | cache-write:2.0K | API:3m | +120/-30',
+      'tools 213 (207 ok, 6 failed) | skills 4/9 calls | MCP 3 srv 18 calls 1 err | hooks 34 runs',
+      '* Explore 2m',
+    ]);
   });
 
-  it('full: adds token detail, counters detail and active agents; n/a where unavailable', () => {
-    const out = renderHud(model(), opts({ preset: 'full', glyphs: GLYPHS.ascii }));
-    expect(out).toContain('in:36K | out:3.0K | cache-read:12K | cache-write:2.0K | API:3m | +120/-30');
-    expect(out).toContain('tools 213 (207 ok, 6 failed)');
-    expect(out).toContain('* Explore 2m');
-    const bare = renderHud(model({ telemetry: { state: 'uninitialized', snapshot: null } }, { model: { display_name: 'Haiku' } }), opts({ preset: 'full' }));
-    expect(bare).toContain('effort:n/a');
-    expect(bare).toContain('limits:n/a');
-    expect(bare).toContain('ctx:n/a');
-    expect(bare).toContain('counters:n/a (kilamu init)');
-  });
-
-  it('hides unavailable segments outside full: no rate limits, no effort, no telemetry', () => {
-    const out = renderHud(model({ telemetry: { state: 'off', snapshot: null }, git: null }, { model: { display_name: 'Sonnet 5.5' }, context_window: { used_percentage: 10 } }), opts());
-    expect(out).toBe('[KILAMU v0.1.0]\nModel: Sonnet 5.5\nctx:[█░░░░░░░░░]10%');
-  });
-
-  it('never prints a counter that was not observed, and falls back without a Kilamu version', () => {
-    const out = renderHud(model({ kilamuVersion: null, telemetry: { state: 'on', snapshot: snap({ tools: { calls: 0, ok: 0, failed: 0, unique: 0, avgDurationMs: null, top: [] } }) } }), opts());
-    expect(out.startsWith('[KILAMU] |')).toBe(true);
-    expect(out).toContain('🔧0');
-    expect(out).not.toContain('fail:');
-    expect(out).not.toContain('TEAM:');
-  });
-
-  it('wraps at separators to the width and never exceeds it', () => {
-    for (const width of [30, 50, 80]) {
-      const out = renderHud(model(), opts({ width }));
-      for (const row of out.split('\n')) expect(visibleWidth(row)).toBeLessThanOrEqual(width);
-    }
-    expect(renderHud(model(), opts({ width: 50 }))).toContain('session:8h14m | ctx:[███░░░░░░░]25% 50K/200K\n~$0.42 | cache:91%');
-  });
-
-  it('respects show flags', () => {
-    const out = renderHud(model(), opts({ show: { ...ALL_SHOWN, usageLimits: false, toolCalls: false, git: false, claudeVersion: false } }));
-    expect(out).not.toContain('5h:');
-    expect(out).not.toContain('🔧');
-    expect(out).not.toContain('branch:');
-    expect(out).not.toContain('CC v');
-  });
-
-  it('shows Kilamu execution progress and blockers', () => {
+  it('shows the Kilamu execution as a fourth line, and TEAM after HOOK once a teammate was seen', () => {
     const execution = {
-      id: 'ex1', objective: 'Implement authentication', status: 'ACTIVE' as const, mode: 'SUBAGENT' as const, teamSize: 2, progressPct: 50,
-      counts: { VERIFIED: 2, RUNNING: 1 }, total: 4, running: [{ taskId: 'T3', role: 'developer' as const, title: 'x' }], next: null, blockers: ['T4'], lastVerified: 'T2', budgetTokens: 1,
+      id: 'ex1', objective: 'Implement authentication', status: 'COMPLETED' as const, mode: 'SUBAGENT' as const, teamSize: 2, progressPct: 100,
+      counts: { VERIFIED: 4 }, total: 4, running: [], next: null, blockers: [], lastVerified: 'T4', budgetTokens: 1,
     };
-    expect(renderHud(model({ execution }), opts())).toContain('exec:Implement authentication | TASK:2/4 | AGT:1 | blocked:1');
-    expect(renderHud(model({ execution, budgetPct: 64 }), opts())).toContain('blocked:1 | budget:64%');
+    const out = renderHud(model({ execution, telemetry: { state: 'on', snapshot: snap({ teammates: { total: 2, active: 1, idle: 1, teams: 1, recent: [] } }) } }), opts()).split('\n');
+    expect(out[2]).toBe('🔧213 | fail:6 | SKL:9 | MCP:18 | 🤖1 | SUB:5 | HOOK:8/14 | TEAM:1/2');
+    expect(out[3]).toBe('exec:Implement authentication | TASK:4/4 | AGT:0 | COMPLETED');
+    const hidden = renderHud(model({ execution }), opts({ show: { ...ALL_SHOWN, taskProgress: false, teams: false } }));
+    expect(hidden.split('\n')).toHaveLength(3);
   });
 
-  it('colours by health and emits no ANSI when colour is off', () => {
+  it('never prints control sequences from an execution objective', () => {
+    const execution = {
+      id: 'ex1', objective: 'fix\u001b]0;pwned\u0007 bug\u001b[2J\nsecond\u009bline\u202e', status: 'ACTIVE' as const, mode: 'SINGLE' as const, teamSize: 1, progressPct: 0,
+      counts: {}, total: 1, running: [{ taskId: 'T1', role: 'developer' as const, title: 'x' }], next: null, blockers: [], lastVerified: null, budgetTokens: 1,
+    };
+    for (const preset of ['focused', 'full'] as const) {
+      const out = renderHud(model({ execution }), opts({ preset }));
+      expect(out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/);
+      expect(out).toContain('exec:fix ]0;pwned bug [2J second');
+    }
+  });
+
+  it('respects show flags, leaving out a line whose every field is hidden', () => {
+    const out = renderHud(model(), opts({ show: { ...ALL_SHOWN, usageLimits: false, git: false, toolCalls: false, skills: false, mcp: false, subagents: false, hooks: false } }));
+    expect(out).toBe('[KILAMU v0.1.0]\nModel: Opus 5.5 | effort:high | thinking:on | session:8h14m | ctx:[███░░░░░░░]25% 50K/200K | ~$0.42 | cache:24%');
+  });
+
+  it('colours usage green below 60, yellow from 60 to 85, red above 85', () => {
+    expect([0, 59, 60, 85, 86, 100].map(usageTone)).toEqual(['good', 'good', 'warn', 'warn', 'bad', 'bad']);
+    // The colour follows the percentage shown: 85.4% prints 85% (yellow), 59.6% prints 60% (yellow).
+    const rounded = renderHud(model({}, { ...FULL_PAYLOAD, rate_limits: { five_hour: { used_percentage: 59.6 }, seven_day: { used_percentage: 85.4 } } }), opts({ color: true }));
+    expect(rounded).toContain('\u001b[33m5h:[█████░░░]60%(?)');
+    expect(rounded).toContain('\u001b[33m7d:[███████░]85%(?)');
     const coloured = renderHud(model(), opts({ color: true }));
-    expect(coloured).toContain('\u001b[31m7d:'); // 100% used → red
-    expect(coloured).toContain('\u001b[32m5h:'); // 36% → green
+    expect(coloured).toContain('\u001b[31m7d:'); // 100% used: red
+    expect(coloured).toContain('\u001b[32m5h:'); // 36%: green
+    expect(coloured).toContain('\u001b[31mfail:6');
     expect(renderHud(model(), opts())).not.toMatch(/\u001b\[/);
   });
-});
 
-describe('parsePorcelainV2', () => {
-  it('reads branch, ahead/behind and changed tracked files', () => {
-    const out = '# branch.oid 1234567890abcdef\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n1 .M N... 100644 100644 100644 a b src/x.ts\n2 R. N... 100644 100644 100644 a b R100 n.ts\to.ts\nu UU N... 1 2 3 4 a b c f.ts\n';
-    expect(parsePorcelainV2(out)).toEqual({ branch: 'main', detached: false, changed: 3, ahead: 2, behind: 1 });
+  it('computes the cache share from the latest request: cache read / (input + cache write + cache read)', () => {
+    expect(cacheReadShare(parseNative(FULL_PAYLOAD).context)).toBeCloseTo(24); // 12K / 50K
+    expect(cacheReadShare(parseNative({}).context)).toBeNull();
+    expect(cacheReadShare(parseNative({ context_window: { current_usage: { cache_read_input_tokens: 5_000 } } }).context)).toBeNull(); // not an invented 100%
+    expect(cacheReadShare(parseNative({ context_window: { current_usage: { input_tokens: 0, cache_read_input_tokens: 0 } } }).context)).toBeNull();
   });
-  it('reports a detached HEAD by short commit, and no upstream as null', () => {
-    expect(parsePorcelainV2('# branch.oid abcdef1234\n# branch.head (detached)\n')).toEqual({ branch: 'abcdef1', detached: true, changed: 0, ahead: null, behind: null });
-    expect(parsePorcelainV2('# branch.oid (initial)\n# branch.head main\n')).toMatchObject({ branch: 'main', changed: 0 });
-    expect(parsePorcelainV2('')).toBeNull();
+
+  it('shows behind-only and conflicts, conflicts in red', () => {
+    const git = { branch: 'main', detached: false, changed: 1, ahead: 0, behind: 3, staged: 0, modified: 0, untracked: 0, conflicts: 1, stashes: 0 };
+    expect(renderHud(model({ git }), opts()).split('\n')[0]).toBe('[KILAMU v0.1.0] branch:main ↓3 =1');
+    const coloured = renderHud(model({ git }), opts({ color: true })).split('\n')[0];
+    expect(coloured).toContain('\u001b[33m↓3\u001b[0m \u001b[31m=1\u001b[0m');
+  });
+
+  it('drops whole fields from the right and never exceeds the width', () => {
+    for (let width = 1; width <= 200; width++) {
+      const out = renderHud(model(), opts({ width }));
+      const lines = out.split('\n');
+      expect(lines).toHaveLength(3);
+      for (const row of lines) expect(visibleWidth(row)).toBeLessThanOrEqual(width);
+      const full = renderHud(model(), opts()).split('\n');
+      // Every kept line is a field-aligned prefix of the full line, unless its lone first field had to be cut.
+      lines.forEach((row, i) => {
+        const sep = i === 0 ? ' ' : ' | ';
+        if (!row.endsWith('…')) expect(full[i] === row || full[i]!.startsWith(row + sep)).toBe(true);
+      });
+    }
   });
 });
 
@@ -219,19 +229,12 @@ describe('data source matrix', () => {
 });
 
 describe('hardening (PR2 review)', () => {
-  const execution = (objective: string) => ({
-    id: 'ex1', objective, status: 'ACTIVE' as const, mode: 'SINGLE' as const, teamSize: 1, progressPct: 0,
-    counts: {}, total: 1, running: [{ taskId: 'T1', role: 'developer' as const, title: 'x' }], next: null, blockers: [], lastVerified: null, budgetTokens: 1,
-  });
-
-  it('never prints control sequences or line breaks from execution text', () => {
+  it('never prints control sequences or line breaks from branch or model names', () => {
     const evil = 'fix\u001b]0;pwned\u0007 bug\u001b[2J\nsecond\u009bline\u202e';
-    for (const preset of ['focused', 'full'] as const) {
-      const out = renderHud(model({ execution: execution(evil) }), opts({ preset }));
-      expect(out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/);
-      expect(out.split('\n').filter((l) => l.includes('second'))).toHaveLength(1);
-      expect(out).toContain('exec:fix ]0;pwned bug [2J second'); // sanitised, then clipped
-    }
+    const out = renderHud(model({ git: { branch: evil, detached: false, changed: 0, ahead: 0, behind: 0, staged: 0, modified: 0, untracked: 0, conflicts: 0, stashes: 0 } }, { ...FULL_PAYLOAD, model: { display_name: evil } }), opts());
+    expect(out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/);
+    expect(out.split('\n')).toHaveLength(3);
+    expect(out).toContain('branch:fix ]0;pwned bug [2J s…'); // sanitised, then cut to 24 cells
   });
 
   it('counts wide BMP emoji as two cells and combining marks as zero', () => {
@@ -246,14 +249,6 @@ describe('hardening (PR2 review)', () => {
     for (const row of out.split('\n')) expect(visibleWidth(row)).toBeLessThanOrEqual(30);
   });
 
-  it('full preset honours the show flags', () => {
-    const out = renderHud(model(), opts({ preset: 'full', show: { ...ALL_SHOWN, toolCalls: false, subagents: false, context: false, cacheMetrics: false } }));
-    expect(out).not.toContain('tools 213');
-    expect(out).not.toContain('Explore');
-    expect(out).not.toContain('in:36K');
-    expect(out).not.toContain('cache-read');
-  });
-
   it('reads the branch from .git/HEAD without git, including worktrees and a detached HEAD', async () => {
     const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
     const { join } = await import('node:path');
@@ -264,7 +259,7 @@ describe('hardening (PR2 review)', () => {
       mkdirSync(join(d, 'repo', '.git'), { recursive: true });
       mkdirSync(join(d, 'repo', 'src', 'deep'), { recursive: true });
       writeFileSync(join(d, 'repo', '.git', 'HEAD'), 'ref: refs/heads/feat/x\n');
-      expect(readHeadBranch(join(d, 'repo', 'src', 'deep'))).toEqual({ branch: 'feat/x', detached: false, changed: null, ahead: null, behind: null });
+      expect(readHeadBranch(join(d, 'repo', 'src', 'deep'))).toMatchObject({ branch: 'feat/x', detached: false, changed: null, ahead: null, behind: null, staged: null });
       mkdirSync(join(d, 'wtgit'), { recursive: true });
       writeFileSync(join(d, 'wtgit', 'HEAD'), 'abcdef0123456789abcdef0123456789abcdef01\n');
       mkdirSync(join(d, 'wt'));

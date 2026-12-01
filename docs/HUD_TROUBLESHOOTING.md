@@ -14,24 +14,24 @@ Start with `kilamu hud diagnostics`. It checks the plugin version, the statuslin
   ```
   It must exit 0 and print at least `[KILAMU …]`. A missing Node ≥ 22.18 is the usual cause. The shim follows the plugin root recorded at session start. To regenerate it, run `kilamu hud uninstall` and then `kilamu hud setup` (with the same `--scope`): setup leaves an already-installed statusline untouched.
 
-## Only `[KILAMU]` and the model, no counters
+## Counters show `?`
 
 Counters need session telemetry, which runs only in projects where `kilamu init` ran (a `.kilamu/` that came with a repository is never trusted). Then:
 - `telemetry.enabled` must be true (`kilamu config get telemetry`).
 - The plugin's hooks must be active in that session: they load with the plugin (`claude --plugin-dir …` or an installed plugin) when the session starts. Restart the session after installing.
-- `full` preset shows why: `counters:n/a (kilamu init)`, `counters:off (telemetry.enabled)`, or `counters:n/a` when the database could not be read this refresh.
+- A refresh that could not read the telemetry database also shows `?`; the next refresh catches up. `kilamu hud diagnostics` says which of these applies.
 
-## A segment is missing
+## A field shows `?` or `n/a`
 
-Segments are hidden when Claude Code does not send the value, never estimated:
+A field shows `?` (`n/a` for `5h:`/`7d:`) when Claude Code does not send the value; it is never estimated:
 - **`5h:` / `7d:`**: only for claude.ai subscribers, after the first response of the session; each window can be absent on its own. Once a reset time has passed the countdown shows `(now)` until Claude Code sends fresh data.
 - **`effort:`**: the model has no effort setting.
 - **`ctx:`**: empty before the first response and right after `/compact`.
-- **`cache:`**: needs Claude Code 2.1.251+ and a first response in the main conversation.
-- **Git**: the full probe (`*`, ↑↓) runs only in the repository of a project where you ran `kilamu init`, and only when the session's directory is inside that project and not inside a nested repository; elsewhere only the branch is shown, because `git status` would run the repository's own configured filters. Untracked files are never counted.
-- **`exec:`**: only while a Kilamu execution is active.
+- **`cache:`**: needs the latest request's token counts (`context_window.current_usage`): absent before the first response and right after `/compact`.
+- **Git symbols**: the full probe (`+ ! ? ↑ ↓ = $ ✓`) runs only in the repository of a project where you ran `kilamu init`, and only when the session's directory is inside that project and not inside a nested repository; elsewhere only the branch is shown, because `git status` would run the repository's own configured filters. `branch:n/a` means no repository was found (or git failed).
+- **`exec:`**: only while a Kilamu execution exists.
 
-The `full` preset prints `n/a` for missing values instead of hiding them, which helps to tell "absent" from "zero". `docs/STATUSLINE_DATA_SOURCES.md` lists the source of every value.
+`?` means absent, `0` means zero. `docs/STATUSLINE_DATA_SOURCES.md` lists the source of every value.
 
 ## Numbers look wrong
 
@@ -49,7 +49,7 @@ Set the glyph mode explicitly: `kilamu config set hud.glyphs ascii` for the stat
 
 ## Lines wrap oddly
 
-The HUD wraps to `COLUMNS` minus 4 columns. If your terminal does not export `COLUMNS` to child processes, lines are not wrapped; set the `minimal` preset (`kilamu hud preset minimal`) for narrow terminals.
+The HUD fits each line to `COLUMNS` minus 4 columns by dropping whole fields from the right. If your terminal does not export `COLUMNS` to child processes, nothing is dropped; hide fields you do not need with `hud.show` (docs/HUD.md, Configuration).
 
 ## `kilamu hud show` says "no statusline data captured yet"
 

@@ -28,7 +28,7 @@ const snap: TelemetrySnapshot = {
   hooks: { unique: 8, calls: 34, failed: 0, registered: 12, last: 'session-start', ids: [] },
 };
 const model = (over: Partial<HudModel> = {}, p: unknown = payload): HudModel => ({
-  nowMs: NOW, kilamuVersion: '0.1.0', native: parseNative(p), git: { branch: 'main', detached: false, changed: 2, ahead: 1, behind: null },
+  nowMs: NOW, kilamuVersion: '0.1.0', native: parseNative(p), git: { branch: 'main', detached: false, changed: 2, ahead: 1, behind: null, staged: 1, modified: 1, untracked: 0, conflicts: 0, stashes: 0 },
   telemetry: { state: 'on', snapshot: snap }, execution: null, budgetPct: null, ...over,
 });
 const o = (over: Partial<DashboardOptions> = {}): DashboardOptions => ({ view: 'full', glyphs: GLYPHS.ascii, color: false, width: 72, nativeAt: NOW - 4_000, ...over });
@@ -38,8 +38,9 @@ describe('renderDashboard', () => {
     const lines = renderDashboard(model(), o());
     for (const l of lines) expect(visibleWidth(l)).toBe(72);
     const text = lines.join('\n');
-    expect(text).toContain('Version: 0.1.0   Claude Code: v2.1.332');
-    expect(text).toContain('Branch: main (2 changed) +1');
+    expect(text).toContain('Version: 0.1.0');
+    expect(text).not.toContain('Claude Code: v'); // removed from the HUD
+    expect(text).toContain('Branch: main (2 changed) ^1'); // ASCII ahead is ^ (+ means staged)
     expect(text).toContain('Tools: 213   Successful: 207   Failed: 6');
     expect(text).toContain('* Explore  running 2m · claude-haiku-5-5');
     expect(text).toContain('Claude Code data as of 4s ago');

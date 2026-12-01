@@ -1,0 +1,3 @@
+[KILAMU v?] branch:main +2 !3 ?1 ↑1
+Model: ? | effort:? | thinking:? | 5h:n/a | 7d:n/a | session:? | ctx:? | ~$? | cache:?
+🔧? | fail:? | SKL:? | MCP:? | 🤖? | SUB:? | HOOK:?/?

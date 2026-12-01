@@ -57,7 +57,7 @@ function rows(m: HudModel, o: DashboardOptions): Row[] {
   const kv = (k: string, v: string, tone: Tone = 'plain'): Cell[] => [[`${k}: `, 'dim'], [v, tone]];
   const two = (a: Cell[], b: Cell[]): Cell[] => [...a, ['   '], ...b];
 
-  r.push(two(kv('Version', m.kilamuVersion ?? na), kv('Claude Code', n.claudeVersion ? `v${n.claudeVersion}` : na)));
+  r.push(kv('Version', m.kilamuVersion ?? na));
   if (m.git?.branch) r.push(kv(m.git.detached ? 'Detached' : 'Branch', `${m.git.branch}${m.git.changed ? ` (${m.git.changed} changed)` : ''}${m.git.ahead ? ` ${g.ahead}${m.git.ahead}` : ''}${m.git.behind ? ` ${g.behind}${m.git.behind}` : ''}`, 'accent'));
   if (n.workspace.gitWorktree) r.push(kv('Worktree', n.workspace.gitWorktree));
   r.push(two(kv('Model', n.model.name ?? n.model.id ?? na), kv('Effort', n.effort ? n.effort.toUpperCase() : na)));

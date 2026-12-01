@@ -1,0 +1,3 @@
+[KILAMU v0.1.0] branch:main ✓
+Model: Opus 5.5 | effort:high | thinking:on | 5h:[████░░░░]49%(9m) | 7d:[███████░]87%(4d11h) | session:3h46m | ctx:[████░░░░░░]38% 380K/1.0M | ~$19 | cache:99%
+🔧235 | fail:2 | SKL:1 | MCP:0 | 🤖0 | SUB:0 | HOOK:3/12

@@ -24,18 +24,28 @@ export interface Glyphs {
   dotOff: string;
   ellipsis: string;
   dirty: string;
+  /** Git state symbols on the statusline's first line (docs/HUD.md, Git symbols). */
+  staged: string;
+  modified: string;
+  untracked: string;
   ahead: string;
   behind: string;
+  conflict: string;
+  stash: string;
+  clean: string;
   box: { tl: string; tr: string; bl: string; br: string; h: string; v: string; lj: string; rj: string };
 }
 
 const UNICODE_BOX = { tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '─', v: '│', lj: '├', rj: '┤' };
 const ASCII_BOX = { tl: '+', tr: '+', bl: '+', br: '+', h: '-', v: '|', lj: '+', rj: '+' };
+const GIT_UNICODE = { staged: '+', modified: '!', untracked: '?', ahead: '↑', behind: '↓', conflict: '=', stash: '$', clean: '✓' };
+/** ASCII has no arrows; `^`/`v` keep ahead/behind distinct from `+` (staged). */
+const GIT_ASCII = { staged: '+', modified: '!', untracked: '?', ahead: '^', behind: 'v', conflict: '=', stash: '$', clean: 'ok' };
 
 export const GLYPHS: Record<GlyphMode, Glyphs> = {
-  emoji: { mode: 'emoji', barFull: '█', barEmpty: '░', tools: '🔧', agents: '🤖', dotOn: '●', dotOff: '○', ellipsis: '…', dirty: '*', ahead: '↑', behind: '↓', box: UNICODE_BOX },
-  unicode: { mode: 'unicode', barFull: '█', barEmpty: '░', tools: 'tools:', agents: 'active:', dotOn: '●', dotOff: '○', ellipsis: '…', dirty: '*', ahead: '↑', behind: '↓', box: UNICODE_BOX },
-  ascii: { mode: 'ascii', barFull: '#', barEmpty: '-', tools: 'tools:', agents: 'active:', dotOn: '*', dotOff: 'o', ellipsis: '...', dirty: '*', ahead: '+', behind: '-', box: ASCII_BOX },
+  emoji: { mode: 'emoji', barFull: '█', barEmpty: '░', tools: '🔧', agents: '🤖', dotOn: '●', dotOff: '○', ellipsis: '…', dirty: '*', ...GIT_UNICODE, box: UNICODE_BOX },
+  unicode: { mode: 'unicode', barFull: '█', barEmpty: '░', tools: 'tools:', agents: 'active:', dotOn: '●', dotOff: '○', ellipsis: '…', dirty: '*', ...GIT_UNICODE, box: UNICODE_BOX },
+  ascii: { mode: 'ascii', barFull: '#', barEmpty: '-', tools: 'tools:', agents: 'active:', dotOn: '*', dotOff: 'o', ellipsis: '...', dirty: '*', ...GIT_ASCII, box: ASCII_BOX },
 };
 
 type Env = Record<string, string | undefined>;
@@ -77,6 +87,11 @@ export function paint(s: string, tone: Tone, color: boolean): string {
 export function healthTone(pct: number | null, warn = 70, bad = 90): Tone {
   if (pct === null) return 'dim';
   return pct >= bad ? 'bad' : pct >= warn ? 'warn' : 'good';
+}
+
+/** Statusline usage colour (bars and their percentage): green below 60, yellow from 60 to 85, red above 85. */
+export function usageTone(pct: number): Tone {
+  return pct > 85 ? 'bad' : pct >= 60 ? 'warn' : 'good';
 }
 
 // eslint-disable-next-line no-control-regex

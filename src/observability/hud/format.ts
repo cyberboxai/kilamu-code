@@ -40,5 +40,7 @@ export function tokens(n: number): string {
 
 /** Claude Code's client-side cost estimate: always shown with `~`, never as an invoice. */
 export function estUsd(n: number): string {
-  return `~$${n < 10 ? n.toFixed(2) : n.toFixed(0)}`;
+  // Round to cents first, so 9.996 is `~$10` (whole dollars from 10), not `~$10.00`.
+  const cents = Math.round(n * 100) / 100;
+  return `~$${cents < 10 ? cents.toFixed(2) : cents.toFixed(0)}`;
 }
