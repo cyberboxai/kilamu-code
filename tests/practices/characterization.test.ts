@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { agentFiles, parseFrontmatter, readJson, ROOT, skillFiles, toolsOf } from './lib.ts';
 
@@ -13,7 +13,7 @@ const KNOWN_TOOLS = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'N
 const MODELS = new Set(['haiku', 'sonnet', 'opus', 'fable', 'inherit']);
 
 describe('characterization: agents', () => {
-  it.each(agentFiles().map((a) => [a.path.split('/').pop()!, a] as const))('%s has valid frontmatter', (file, a) => {
+  it.each(agentFiles().map((a) => [basename(a.path), a] as const))('%s has valid frontmatter', (file, a) => {
     expect(a.frontmatter.name).toBe(file.replace(/\.md$/, ''));
     expect(a.frontmatter.description?.length ?? 0).toBeGreaterThan(20);
     expect(MODELS.has(a.frontmatter.model ?? '')).toBe(true);
@@ -25,7 +25,7 @@ describe('characterization: agents', () => {
 });
 
 describe('characterization: skills (commands)', () => {
-  it.each(skillFiles().map((s) => [s.path.split('/').slice(-2)[0]!, s] as const))('%s loads', (dir, s) => {
+  it.each(skillFiles().map((s) => [basename(dirname(s.path)), s] as const))('%s loads', (dir, s) => {
     expect(s.frontmatter.name).toBe(dir);
     expect(s.frontmatter.description?.length ?? 0).toBeGreaterThan(20);
     expect(s.body.trim().length).toBeGreaterThan(50);

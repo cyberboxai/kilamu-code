@@ -13,7 +13,8 @@ export interface PromptFile {
 
 /** Minimal `---` frontmatter parser for the flat `key: value` headers Claude Code agent and skill files use. */
 export function parseFrontmatter(path: string): PromptFile {
-  const text = readFileSync(path, 'utf8');
+  // Windows checkouts may use CRLF (no .gitattributes): normalise so the checks are platform neutral.
+  const text = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
   const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
   if (!m) throw new Error(`${path}: missing --- frontmatter block`);
   const frontmatter: Record<string, string> = {};
