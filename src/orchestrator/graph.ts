@@ -106,7 +106,10 @@ export function normalizePlan(raw: unknown, defaults: { maxRetries: number }): P
   if (budgetTokens !== undefined && (!Number.isInteger(budgetTokens) || budgetTokens < 1_000 || budgetTokens > 50_000_000)) {
     throw new KilamuError('PLAN_INVALID', 'Plan.budgetTokens must be an integer in 1000..50000000');
   }
-  return { objective: r.objective, tasks, ...(budgetTokens !== undefined ? { budgetTokens } : {}) };
+  if (r.goal !== undefined && (typeof r.goal !== 'string' || !r.goal.trim() || r.goal.length > 20_000)) {
+    throw new KilamuError('PLAN_INVALID', 'Plan.goal must be the non-empty user request, verbatim (at most 20000 characters)');
+  }
+  return { objective: r.objective, ...(typeof r.goal === 'string' ? { goal: r.goal } : {}), tasks, ...(budgetTokens !== undefined ? { budgetTokens } : {}) };
 }
 
 function normalizeFilePath(p: string): string {

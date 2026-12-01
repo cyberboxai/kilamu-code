@@ -26,6 +26,7 @@ Write `.kilamu/cache/plan.json`:
 ```json
 {
   "objective": "one sentence outcome",
+  "goal": "the user's request, copied verbatim",
   "tasks": [
     {
       "id": "T1", "title": "short", "description": "what and why, with constraints",
@@ -40,6 +41,7 @@ Write `.kilamu/cache/plan.json`:
   ]
 }
 ```
+- `goal` is the user's original request copied verbatim (never paraphrased): every handoff carries it.
 - roles: `developer`, `database-engineer` (write); `architect`, `researcher`, `security-reviewer`, `verifier` (read-only, own no files); `lead` = you.
 - taskClass: classification | discovery | summarization | research | implementation | debugging | architecture | security | verification. complexity: trivial | small | medium | large.
 - acceptance kinds: `command` — must match the verification policy: `npm|pnpm|yarn test`, `npm run <existing script>`, `node --test`, `node <project script>`, `python -m pytest`, `pytest`, `tsc`, `go test`, `cargo test`, `make <target>`… (no shell, no pipes/`&&`/`$`, no inline code, no paths outside the project; `kilamu plan check` rejects anything else), `file_exists`, `file_contains` (`regex: true` optional), `artifact` (task recorded an output artifact), `attestation` (human/reviewer judgement — use sparingly; it is reported as ATTESTED, not machine-verified).

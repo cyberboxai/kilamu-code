@@ -1,0 +1,24 @@
+{
+ "expect": "$.acceptance_criteria: fewer than 1 items",
+ "handoff": {
+  "task_id": "T1",
+  "execution_id": "ex_fixture",
+  "role": "developer",
+  "goal": "Add a CSV export to the reports page, with tests.",
+  "objective": "CSV export for reports",
+  "inputs": [
+   "docs/reports.md"
+  ],
+  "constraints": [
+   "Modify only files_in_scope; report any other file that must change"
+  ],
+  "acceptance_criteria": [],
+  "files_in_scope": [
+   "src/reports/csv.ts",
+   "tests/reports/csv.test.ts"
+  ],
+  "expected_output": "CSV export module with tests",
+  "status": "READY",
+  "context_budget_tokens": 8000
+ }
+}

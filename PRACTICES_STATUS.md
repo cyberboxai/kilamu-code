@@ -5,7 +5,7 @@ Evidence is located by file and pattern. A practice is IMPLEMENTED only when its
 tagged `P<n>:` exists in `tests/practices/`; `scripts/check_all.sh` runs those checks.
 These checks prove conformance to the practices, not that Kilamu Code outperforms plain Claude Code.
 
-Summary: IMPLEMENTED 8, MISSING 13, PARTIAL 9.
+Summary: IMPLEMENTED 12, MISSING 10, PARTIAL 8.
 
 | # | Practice | Status | Evidence | Check | Note |
 |---|---|---|---|---|---|
@@ -14,24 +14,24 @@ Summary: IMPLEMENTED 8, MISSING 13, PARTIAL 9.
 | 3 | Specialists never spawn, delegation depth 2 | IMPLEMENTED | `src/orchestrator/limits.ts:9`<br>`src/agents/roles.ts:16` | `tests/practices/agents.test.ts` |  |
 | 4 | WHEN description, least privilege, cheapest model | IMPLEMENTED | `agents/researcher.md:5` | `tests/practices/agents.test.ts` |  |
 | 5 | Parallel only for independent work | IMPLEMENTED | `src/orchestrator/graph.ts:47` | `tests/practices/parallel.test.ts` |  |
-| 6 | Parallel writers isolated, conflicts reported | IMPLEMENTED | `src/execution/merge.ts:20`<br>`skills/orchestrate/SKILL.md:57` | `tests/practices/parallel.test.ts` | merge and conflict report tested with real git worktrees; the Agent tool's worktree dispatch itself needs a model session (unverified) |
+| 6 | Parallel writers isolated, conflicts reported | IMPLEMENTED | `src/execution/merge.ts:20`<br>`skills/orchestrate/SKILL.md:59` | `tests/practices/parallel.test.ts` | merge and conflict report tested with real git worktrees; the Agent tool's worktree dispatch itself needs a model session (unverified) |
 | 7 | Breadth not depth, max chain length | IMPLEMENTED | `src/orchestrator/limits.ts:15`<br>`src/orchestrator/graph.ts:4` | `tests/practices/parallel.test.ts` |  |
-| 8 | Concurrency cap, backoff and queueing | IMPLEMENTED | `src/cli/exec-commands.ts:170`<br>`skills/orchestrate/SKILL.md:58` | `tests/practices/parallel.test.ts` | cap and queue enforced by the engine; backoff is a skill rule (Kilamu itself makes no API calls) |
-| 9 | Structured handoffs validated by schema | PARTIAL | `schemas/handoff.schema.json` | none | missing: src/orchestrator/handoff.ts /export function validateHandoff/ |
-| 10 | Files as shared memory, not history | PARTIAL | `src/orchestrator/brief.ts:9` | none | no tagged check |
-| 11 | Context budget per agent | PARTIAL | `schemas/handoff.schema.json:8` | none | no tagged check |
-| 12 | Original goal verbatim in every handoff | MISSING | none | none | missing: src/orchestrator/handoff.ts /goal/, skills/orchestrate/SKILL.md /verbatim/ |
-| 13 | Writer never approves, read only reviewer | PARTIAL | `src/execution/store.ts:302` | none | no tagged check |
+| 8 | Concurrency cap, backoff and queueing | IMPLEMENTED | `src/cli/exec-commands.ts:170`<br>`skills/orchestrate/SKILL.md:60` | `tests/practices/parallel.test.ts` | cap and queue enforced by the engine; backoff is a skill rule (Kilamu itself makes no API calls) |
+| 9 | Structured handoffs validated by schema | IMPLEMENTED | `schemas/handoff.schema.json`<br>`src/orchestrator/handoff.ts:27` | `tests/practices/handoff.test.ts` |  |
+| 10 | Files as shared memory, not history | IMPLEMENTED | `src/orchestrator/brief.ts:11` | `tests/practices/handoff.test.ts` |  |
+| 11 | Context budget per agent | IMPLEMENTED | `schemas/handoff.schema.json:8` | `tests/practices/handoff.test.ts` |  |
+| 12 | Original goal verbatim in every handoff | IMPLEMENTED | `src/orchestrator/handoff.ts:8`<br>`skills/orchestrate/SKILL.md:29` | `tests/practices/handoff.test.ts` |  |
+| 13 | Writer never approves, read only reviewer | PARTIAL | `src/execution/store.ts:309` | none | no tagged check |
 | 14 | Nothing done without evidence | PARTIAL | `src/execution/store.ts:15` | none | no tagged check |
 | 15 | Deterministic checks gate, LLM review complements | MISSING | none | none | missing: src/orchestrator/graph.ts /deterministic criterion/ |
-| 16 | Reproduce before fixing | PARTIAL | `skills/investigate/SKILL.md:8` | none | missing: src/orchestrator/brief.ts /[Rr]eproduce/ |
+| 16 | Reproduce before fixing | PARTIAL | `src/orchestrator/brief.ts:47`<br>`skills/investigate/SKILL.md:8` | none | no tagged check |
 | 17 | Short chains, checkpoint after each step | PARTIAL | `src/execution/store.ts:16` | none | no tagged check |
-| 18 | One retry, then orchestrator, then user | MISSING | none | none | missing: src/core/config.ts /maxRetries: 1,/, src/orchestrator/brief.ts /escalate/ |
+| 18 | One retry, then orchestrator, then user | PARTIAL | `src/orchestrator/brief.ts:51` | none | missing: src/core/config.ts /maxRetries: 1,/ |
 | 19 | Hard caps: turns, tokens, wall clock | PARTIAL | `src/cost/policy.ts:58` | none | missing: agents/developer.md /^maxTurns:/, src/core/config.ts /maxTaskMinutes/ |
 | 20 | Detect stalls and loops | MISSING | none | none | missing: src/safety/guard.ts /loop/, src/execution/store.ts /no diff progress/ |
 | 21 | Ask before destructive actions, via hooks | MISSING | none | none | missing: hooks/hooks.json /PreToolUse/, src/safety/guard.ts /'ask'/ |
 | 22 | Model routing table | MISSING | none | none | missing: src/agents/roles.ts /debugging/ |
-| 23 | Stable first, variable last prompts | MISSING | none | none | missing: src/orchestrator/brief.ts /STABLE/ |
+| 23 | Stable first, variable last prompts | PARTIAL | `src/orchestrator/brief.ts:39` | none | no tagged check |
 | 24 | Short prompts, no duplicates or contradictions | MISSING | none | none | missing: tests/practices/prompt-lint.test.ts |
 | 25 | Cost per task and per resolved task | MISSING | none | none | missing: src/cost/report.ts /costPerTask/ |
 | 26 | Hooks block dangerous commands and secrets | MISSING | none | none | missing: src/safety/guard.ts /'deny'/ |
