@@ -27,7 +27,7 @@ Most users never type these: the plugin's skills call them. Add --json for machi
 Setup        init [--dry-run] · doctor · config get|set|reset · statusline install|uninstall [--scope project|user] [--dry-run] [--force]
 Planning     plan create|check --file plan.json · plan show · status · next · brief <task>
 Tasks        task start|submit|block|unblock|release|cancel|show|events <task> · verify <task> [--attest id=note --as name] [--dry-run]
-Executions   execution list|cancel · recover [--force] · report · cost
+Executions   execution list|cancel · recover [--force] · report · cost · merge <branch>... (writer branches; reports conflicts)
 Knowledge    index [--rebuild] · search <q> · symbols <name> · impact <term> · coverage · context "<q>" [--budget N] [--content]
 Context      compress --source "<cmd>" (stdin) · artifact put|show|list|rm
 Memory       memory add|list|search|show|validate|invalidate|promote|check|export
@@ -48,6 +48,7 @@ const WITH_APP: Record<string, () => Promise<Handler>> = {
   execution: async () => (await execCommands()).cmdExecution,
   recover: async () => (await execCommands()).cmdRecover,
   report: async () => (await execCommands()).cmdReport,
+  merge: async () => (await execCommands()).cmdMerge,
   index: async () => (await dataCommands()).cmdIndex,
   search: async () => (await dataCommands()).cmdSearch,
   symbols: async () => (await dataCommands()).cmdSymbols,

@@ -20,6 +20,7 @@ import type { CommandResult } from './output.ts';
 import { openTelemetryDb } from '../observability/session-telemetry/db.ts';
 import { scopeHooksToConfig } from '../observability/session-telemetry/observe.ts';
 import { TelemetryStore } from '../observability/session-telemetry/store.ts';
+import { mergeWriterBranches, renderMergeReport } from '../execution/merge.ts';
 
 const STALE_MS = 30 * 60_000;
 
@@ -317,6 +318,15 @@ export async function cmdRecover(app: App, argv: string[]): Promise<CommandResul
     return `${r.executionId}: ${rec}${held}`;
   });
   return { data: reports, text: lines.join('\n') || 'No ACTIVE executions.' };
+}
+
+/** Merge parallel writers' branches into the current branch; conflicts are aborted and reported (practice 6). */
+export async function cmdMerge(app: App, argv: string[]): Promise<CommandResult> {
+  const p = parse(argv, {});
+  const outcomes = await mergeWriterBranches(app.rt.paths.root, p.positionals);
+  app.events.emit('merge.writers', { outcomes });
+  const failed = outcomes.filter((o) => o.status !== 'merged').length;
+  return { data: { outcomes }, text: renderMergeReport(outcomes), exitCode: failed ? 1 : 0 };
 }
 
 export function cmdReport(app: App, argv: string[]): CommandResult {

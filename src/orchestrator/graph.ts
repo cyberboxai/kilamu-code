@@ -1,6 +1,7 @@
 import { KilamuError } from '../core/errors.ts';
 import { TASK_ID_PATTERN } from '../core/ids.ts';
 import type { AcceptanceCriterion, AgentRole, Complexity, PlanSpec, TaskClass, TaskSpec } from '../core/types.ts';
+import { MAX_CHAIN_LENGTH } from './limits.ts';
 
 /**
  * Plan validation and DAG analysis (directive §8.2, §8.3).
@@ -181,8 +182,29 @@ export function validatePlan(plan: PlanSpec): PlanIssue[] {
   if (!issues.some((i) => i.severity === 'error')) {
     const cycle = findCycle(plan.tasks);
     if (cycle) issues.push({ severity: 'error', message: `Dependency cycle: ${cycle.join(' → ')}` });
+    else {
+      const chain = longestChain(plan.tasks);
+      if (chain > MAX_CHAIN_LENGTH) {
+        issues.push({ severity: 'error', message: `Dependency chain of ${chain} tasks exceeds the maximum of ${MAX_CHAIN_LENGTH}: scale in breadth (independent tasks) or split the objective` });
+      }
+    }
   }
   return issues;
+}
+
+/** Number of tasks on the longest dependency chain (acyclic graphs only). */
+export function longestChain(tasks: TaskSpec[]): number {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const memo = new Map<string, number>();
+  const depth = (id: string): number => {
+    const known = memo.get(id);
+    if (known !== undefined) return known;
+    const deps = (byId.get(id)?.dependsOn ?? []).filter((d) => byId.has(d));
+    const d = 1 + (deps.length ? Math.max(...deps.map(depth)) : 0);
+    memo.set(id, d);
+    return d;
+  };
+  return Math.max(0, ...tasks.map((t) => depth(t.id)));
 }
 
 /** Return one cycle as a list of ids, or null if the graph is acyclic. */

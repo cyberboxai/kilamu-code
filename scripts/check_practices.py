@@ -32,7 +32,7 @@ P = [
     (3, "Specialists never spawn, delegation depth 2", [("src/orchestrator/limits.ts", r"MAX_DELEGATION_DEPTH = 2"), ("src/agents/roles.ts", r"canDelegate")], None),
     (4, "WHEN description, least privilege, cheapest model", [("agents/researcher.md", r"^model: haiku")], None),
     (5, "Parallel only for independent work", [("src/orchestrator/graph.ts", r"conflicts")], None),
-    (6, "Parallel writers isolated, conflicts reported", [("src/execution/merge.ts", r"export function mergeWriterBranches"), ("skills/orchestrate/SKILL.md", r"worktree")], None),
+    (6, "Parallel writers isolated, conflicts reported", [("src/execution/merge.ts", r"export async function mergeWriterBranches"), ("skills/orchestrate/SKILL.md", r"worktree")], None),
     (7, "Breadth not depth, max chain length", [("src/orchestrator/limits.ts", r"MAX_CHAIN_LENGTH"), ("src/orchestrator/graph.ts", r"MAX_CHAIN_LENGTH")], None),
     (8, "Concurrency cap, backoff and queueing", [("src/cli/exec-commands.ts", r"maxParallelAgents"), ("skills/orchestrate/SKILL.md", r"rate limit")], None),
     (9, "Structured handoffs validated by schema", [("schemas/handoff.schema.json", None), ("src/orchestrator/handoff.ts", r"export function validateHandoff")], None),
@@ -58,6 +58,12 @@ P = [
     (29, "Structured run logs", [("schemas/run-log.schema.json", None), ("src/observability/run-log.ts", r"export function buildRunLog")], None),
     (30, "Final report format", [("skills/orchestrate/SKILL.md", r"What changed")], None),
 ]
+
+# Caveats shown next to the status: what the check does not prove.
+NOTES = {
+    6: "merge and conflict report tested with real git worktrees; the Agent tool's worktree dispatch itself needs a model session (unverified)",
+    8: "cap and queue enforced by the engine; backoff is a skill rule (Kilamu itself makes no API calls)",
+}
 
 
 def find(path: str, rx: str | None) -> str | None:
@@ -94,6 +100,8 @@ def evaluate() -> list[dict]:
             status, note = "PARTIAL", ("missing: " + ", ".join(missing)) if missing else "no tagged check"
         else:
             status, note = "MISSING", "missing: " + ", ".join(missing)
+        if n in NOTES:
+            note = "; ".join(x for x in (note, NOTES[n]) if x)
         rows.append({"n": n, "title": title, "status": status, "evidence": hits, "checks": checks, "note": note})
     return rows
 

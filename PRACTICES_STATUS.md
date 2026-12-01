@@ -5,7 +5,7 @@ Evidence is located by file and pattern. A practice is IMPLEMENTED only when its
 tagged `P<n>:` exists in `tests/practices/`; `scripts/check_all.sh` runs those checks.
 These checks prove conformance to the practices, not that Kilamu Code outperforms plain Claude Code.
 
-Summary: IMPLEMENTED 4, MISSING 14, PARTIAL 12.
+Summary: IMPLEMENTED 8, MISSING 13, PARTIAL 9.
 
 | # | Practice | Status | Evidence | Check | Note |
 |---|---|---|---|---|---|
@@ -13,10 +13,10 @@ Summary: IMPLEMENTED 4, MISSING 14, PARTIAL 12.
 | 2 | Complexity triage, only complex fans out | IMPLEMENTED | `src/orchestrator/mode.ts:44`<br>`skills/orchestrate/SKILL.md:13` | `tests/practices/orchestration.test.ts` |  |
 | 3 | Specialists never spawn, delegation depth 2 | IMPLEMENTED | `src/orchestrator/limits.ts:9`<br>`src/agents/roles.ts:16` | `tests/practices/agents.test.ts` |  |
 | 4 | WHEN description, least privilege, cheapest model | IMPLEMENTED | `agents/researcher.md:5` | `tests/practices/agents.test.ts` |  |
-| 5 | Parallel only for independent work | PARTIAL | `src/orchestrator/graph.ts:46` | none | no tagged check |
-| 6 | Parallel writers isolated, conflicts reported | MISSING | none | none | missing: src/execution/merge.ts /export function mergeWriterBranches/, skills/orchestrate/SKILL.md /worktree/ |
-| 7 | Breadth not depth, max chain length | PARTIAL | `src/orchestrator/limits.ts:15` | none | missing: src/orchestrator/graph.ts /MAX_CHAIN_LENGTH/ |
-| 8 | Concurrency cap, backoff and queueing | PARTIAL | `src/cli/exec-commands.ts:169` | none | missing: skills/orchestrate/SKILL.md /rate limit/ |
+| 5 | Parallel only for independent work | IMPLEMENTED | `src/orchestrator/graph.ts:47` | `tests/practices/parallel.test.ts` |  |
+| 6 | Parallel writers isolated, conflicts reported | IMPLEMENTED | `src/execution/merge.ts:20`<br>`skills/orchestrate/SKILL.md:57` | `tests/practices/parallel.test.ts` | merge and conflict report tested with real git worktrees; the Agent tool's worktree dispatch itself needs a model session (unverified) |
+| 7 | Breadth not depth, max chain length | IMPLEMENTED | `src/orchestrator/limits.ts:15`<br>`src/orchestrator/graph.ts:4` | `tests/practices/parallel.test.ts` |  |
+| 8 | Concurrency cap, backoff and queueing | IMPLEMENTED | `src/cli/exec-commands.ts:170`<br>`skills/orchestrate/SKILL.md:58` | `tests/practices/parallel.test.ts` | cap and queue enforced by the engine; backoff is a skill rule (Kilamu itself makes no API calls) |
 | 9 | Structured handoffs validated by schema | PARTIAL | `schemas/handoff.schema.json` | none | missing: src/orchestrator/handoff.ts /export function validateHandoff/ |
 | 10 | Files as shared memory, not history | PARTIAL | `src/orchestrator/brief.ts:9` | none | no tagged check |
 | 11 | Context budget per agent | PARTIAL | `schemas/handoff.schema.json:8` | none | no tagged check |
