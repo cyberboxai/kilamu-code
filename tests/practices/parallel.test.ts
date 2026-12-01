@@ -50,6 +50,8 @@ describe.skipIf(process.platform === 'win32')('P6: parallel writers in their own
 
   it('merges independent writers and aborts the conflicting one with its files listed', async () => {
     g(repo, 'init', '-q', '-b', 'main');
+    // kilamu merge creates merge commits with the repo's own identity: CI runners have no global one.
+    for (const [k, v] of [['user.email', 't@t'], ['user.name', 't'], ['commit.gpgsign', 'false']]) g(repo, 'config', k!, v!);
     writeFileSync(join(repo, 'shared.txt'), 'base\n');
     g(repo, 'add', '.');
     g(repo, 'commit', '-q', '-m', 'base');
