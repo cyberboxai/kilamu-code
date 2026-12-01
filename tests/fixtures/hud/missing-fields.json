@@ -1,0 +1,30 @@
+{
+  "description": "Nothing usable from Claude Code, no Kilamu version, an uninitialised project: ? everywhere, n/a for the usage limits.",
+  "preset": "focused",
+  "execution": null,
+  "budgetPct": null,
+  "nowMs": 1796126400000,
+  "env": {},
+  "colors": false,
+  "glyphs": "emoji",
+  "kilamuVersion": null,
+  "payload": {
+    "session_id": "fixture-session"
+  },
+  "git": {
+    "branch": "main",
+    "detached": false,
+    "changed": 5,
+    "ahead": 1,
+    "behind": 0,
+    "staged": 2,
+    "modified": 3,
+    "untracked": 1,
+    "conflicts": 0,
+    "stashes": 0
+  },
+  "telemetry": {
+    "state": "uninitialized",
+    "snapshot": null
+  }
+}

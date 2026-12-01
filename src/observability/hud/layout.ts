@@ -1,26 +1,30 @@
 import type { HudState } from '../../core/types.ts';
 import type { TelemetrySnapshot } from '../session-telemetry/store.ts';
 import { bar, countdown, duration, estUsd, pct, tokens } from './format.ts';
+import type { GitInfo } from './git.ts';
 import type { NativeStatus } from './native.ts';
-import { clipWidth, displaySafe, healthTone, paint, visibleWidth, type Glyphs, type Tone } from './theme.ts';
+import { clipWidth, displaySafe, paint, usageTone, visibleWidth, type Glyphs, type Tone } from './theme.ts';
 
 /**
- * Pure HUD renderer (no I/O). Every value comes from the model passed in; a value that is not
- * available is omitted (or shown as `n/a` in the `full` preset), never estimated. Values that are
- * Claude Code's own estimates (cost) carry `~`. Metric sources: docs/STATUSLINE_DATA_SOURCES.md.
+ * Pure statusline renderer (no I/O). The `focused` (default) and `full` presets start with the same three
+ * lines, in this order (docs/HUD.md):
+ *
+ *   1. identity and git       `[KILAMU v0.1.0] branch:main +2 !3 ?1 ↑1`   (fields separated by a space)
+ *   2. model, limits, session `Model: … | effort:… | … | cache:99%`      (fields separated by ` | `)
+ *   3. activity counters      `🔧235 | fail:2 | … | HOOK:3/12` (+ `TEAM:` once a teammate was observed)
+ *
+ * then, while a Kilamu execution exists, `exec: | TASK: | AGT: | blocked: | budget:`; `full` adds the latest
+ * request's tokens, a counters detail row and the running agents. `minimal` is one line.
+ *
+ * Every value comes from the model passed in. A value that is not available is shown as `?` (`n/a` for
+ * the usage limits and outside a git repository), never estimated; Claude Code's own cost estimate
+ * carries `~`. A line wider than the terminal loses whole fields from its right end; a field is never
+ * cut, except a lone first field wider than the terminal. Metric sources: docs/STATUSLINE_DATA_SOURCES.md.
  */
 
 export type StatuslinePreset = 'minimal' | 'focused' | 'full';
 
-export interface GitInfo {
-  branch: string | null;
-  /** HEAD is detached (branch then holds the short commit). */
-  detached: boolean;
-  /** Changed tracked files; null when not measured. */
-  changed: number | null;
-  ahead: number | null;
-  behind: number | null;
-}
+export type { GitInfo } from './git.ts';
 
 export type TelemetryState = 'on' | 'off' | 'uninitialized' | 'error';
 
@@ -66,7 +70,7 @@ export interface LayoutOptions {
   preset: StatuslinePreset;
   glyphs: Glyphs;
   color: boolean;
-  /** Usable columns; null = unknown (no wrapping). */
+  /** Usable columns; null = unknown (fields are never dropped). */
   width: number | null;
   show?: ShowFlags;
 }
@@ -78,105 +82,108 @@ interface Seg {
 
 /** Every segment is sanitised here, so no source (objective, branch, model name, ...) can print control sequences. */
 const seg = (text: string, tone: Tone = 'plain'): Seg => ({ text: displaySafe(text).replace(/ {2,}/g, ' '), tone });
+/** Field separator on lines 2 and 3; line 1 separates its fields with a single space. */
 const SEP = ' | ';
+const SPACE = ' ';
+/** Shown for a value that could not be obtained. */
+const UNKNOWN = '?';
+/** Longest branch name shown, in cells, including the trailing ellipsis. */
+export const BRANCH_MAX = 24;
 
 function clip(s: string, max: number, g: Glyphs): string {
   return clipWidth(displaySafe(s).replace(/ {2,}/g, ' '), max, g.ellipsis);
 }
 
-// ------------------------------------------------------------------ segments
+// ------------------------------------------------------------------ line 1
 
-function identity(m: HudModel, o: Required<LayoutOptions>): Seg[] {
-  const out: Seg[] = [seg(o.show.kilamuVersion && m.kilamuVersion ? `[KILAMU v${m.kilamuVersion}]` : '[KILAMU]', 'brand')];
-  if (o.show.git && m.git?.branch) {
-    const g = m.git;
-    let t = `${g.detached ? 'detached:' : 'branch:'}${clip(g.branch!, 40, o.glyphs)}`;
-    if (g.changed) t += o.glyphs.dirty;
-    if (g.ahead) t += ` ${o.glyphs.ahead}${g.ahead}`;
-    if (g.behind) t += ` ${o.glyphs.behind}${g.behind}`;
-    out.push(seg(t, g.changed ? 'warn' : 'accent'));
-  }
-  const n = m.native;
-  if (o.show.git && n.workspace.gitWorktree) out.push(seg(`wt:${clip(n.workspace.gitWorktree, 24, o.glyphs)}`, 'dim'));
-  if (o.preset !== 'minimal' && o.show.claudeVersion && n.claudeVersion) out.push(seg(`CC v${n.claudeVersion}`, 'dim'));
-  return out;
+/** Git state symbols after the branch, each its own field; zero counts are hidden; `✓` alone when clean and in sync. */
+function gitSymbols(g: GitInfo, gl: Glyphs): Seg[] {
+  // Not measured (a project Kilamu does not trust: only .git/HEAD was read): no symbols, and no ✓ either.
+  if (g.staged === null || g.modified === null || g.untracked === null || g.conflicts === null || g.stashes === null) return [];
+  const counts: Array<[string, number | null, Tone]> = [
+    [gl.staged, g.staged, 'warn'], [gl.modified, g.modified, 'warn'], [gl.untracked, g.untracked, 'warn'],
+    [gl.ahead, g.ahead, 'warn'], [gl.behind, g.behind, 'warn'], [gl.conflict, g.conflicts, 'bad'], [gl.stash, g.stashes, 'warn'],
+  ];
+  const shown = counts.filter(([, n]) => n !== null && n > 0);
+  if (!shown.length) return [seg(gl.clean, 'good')];
+  return shown.map(([sym, n, tone]) => seg(`${sym}${n}`, tone));
 }
 
-function modelSegs(m: HudModel, o: Required<LayoutOptions>, minimal: boolean): Seg[] {
-  const n = m.native;
-  const out: Seg[] = [];
-  if (!o.show.model) return out;
-  const name = n.model.name ?? n.model.id;
-  if (name) out.push(seg(minimal ? clip(name, 30, o.glyphs) : `Model: ${clip(name, 30, o.glyphs)}`));
-  if (minimal) return out;
-  if (o.show.effort) {
-    if (n.effort) out.push(seg(`effort:${n.effort}`, n.effort === 'max' || n.effort === 'xhigh' ? 'accent' : 'plain'));
-    else if (o.preset === 'full') out.push(seg('effort:n/a', 'dim'));
-  }
-  if (n.thinking !== null) out.push(seg(`thinking:${n.thinking ? 'on' : 'off'}`, n.thinking ? 'plain' : 'dim'));
-  if (n.fastMode) out.push(seg('fast:on', 'accent'));
-  return out;
+function line1(m: HudModel, o: Required<LayoutOptions>): Seg[] {
+  const out: Seg[] = [seg(o.show.kilamuVersion ? `[KILAMU v${m.kilamuVersion ?? UNKNOWN}]` : '[KILAMU]', 'brand')];
+  if (!o.show.git) return out;
+  const g = m.git;
+  if (!g) return [...out, seg('branch:n/a', 'dim')];
+  const name = g.branch === null ? UNKNOWN : g.detached ? `@${g.branch}` : clipWidth(displaySafe(g.branch), BRANCH_MAX, o.glyphs.ellipsis);
+  return [...out, seg(`branch:${name}`, 'accent'), ...gitSymbols(g, o.glyphs)];
 }
 
-function limitSegs(m: HudModel, o: Required<LayoutOptions>): Seg[] {
-  if (!o.show.usageLimits) return [];
-  const { fiveHour, sevenDay, spend } = m.native.limits;
-  const out: Seg[] = [];
-  const one = (label: string, w: { usedPct: number; resetsAt: number | null }, max = 100) => {
-    const left = countdown(w.resetsAt, m.nowMs);
-    out.push(seg(`${label}:${bar(Math.min(w.usedPct, max), 8, o.glyphs)}${pct(w.usedPct)}${left ? `(${left})` : ''}`, healthTone(w.usedPct)));
-  };
-  if (fiveHour) one('5h', fiveHour);
-  if (sevenDay) one('7d', sevenDay);
-  if (spend) one('spend', spend);
-  if (!out.length && o.preset === 'full') out.push(seg('limits:n/a', 'dim'));
-  return out;
+// ------------------------------------------------------------------ line 2
+
+/** `5h:[████░░░░]49%(9m)`; `5h:n/a` without rate-limit data. */
+function usageWindow(label: string, w: { usedPct: number; resetsAt: number | null } | null, m: HudModel, g: Glyphs): Seg {
+  if (!w) return seg(`${label}:n/a`, 'dim');
+  const p = Math.round(w.usedPct);
+  return seg(`${label}:${bar(w.usedPct, 8, g)}${pct(p)}(${countdown(w.resetsAt, m.nowMs) ?? UNKNOWN})`, usageTone(p));
 }
 
-function sessionSegs(m: HudModel, o: Required<LayoutOptions>): Seg[] {
+/** Cache read tokens / total input tokens (input + cache write + cache read) of the latest request, 0..100; null when unknown. */
+export function cacheReadShare(c: NativeStatus['context']): number | null {
+  // All three counts must be reported: treating a missing one as 0 would invent a share.
+  if (c.input === null || c.cacheWrite === null || c.cacheRead === null || c.usedTokens === null || c.usedTokens <= 0) return null;
+  return (c.cacheRead / c.usedTokens) * 100;
+}
+
+function line2(m: HudModel, o: Required<LayoutOptions>): Seg[] {
   const n = m.native;
+  const g = o.glyphs;
   const out: Seg[] = [];
-  if (o.show.sessionDuration && n.cost.durationMs !== null) out.push(seg(`session:${duration(n.cost.durationMs)}`));
+  if (o.show.model) out.push(seg(`Model: ${n.model.name ?? n.model.id ?? UNKNOWN}`));
+  if (o.show.effort) out.push(seg(`effort:${n.effort ?? UNKNOWN}`));
+  if (o.show.model) out.push(seg(`thinking:${n.thinking === null ? UNKNOWN : n.thinking ? 'on' : 'off'}`));
+  if (o.show.usageLimits) out.push(usageWindow('5h', n.limits.fiveHour, m, g), usageWindow('7d', n.limits.sevenDay, m, g));
+  if (o.show.sessionDuration) out.push(seg(`session:${n.cost.durationMs === null ? UNKNOWN : duration(n.cost.durationMs)}`));
   if (o.show.context) {
     const c = n.context;
-    if (c.usedPct !== null) {
-      const size = c.usedTokens !== null && c.size !== null ? ` ${tokens(c.usedTokens)}/${tokens(c.size)}` : c.size !== null ? ` /${tokens(c.size)}` : '';
-      out.push(seg(`ctx:${bar(c.usedPct, 10, o.glyphs)}${pct(c.usedPct)}${size}`, healthTone(c.usedPct, 70, 85)));
-    } else if (o.preset === 'full') out.push(seg('ctx:n/a', 'dim'));
+    if (c.usedPct === null) out.push(seg(`ctx:${UNKNOWN}`));
+    else {
+      const p = Math.round(c.usedPct);
+      const used = `${c.usedTokens === null ? UNKNOWN : tokens(c.usedTokens)}/${c.size === null ? UNKNOWN : tokens(c.size)}`;
+      out.push(seg(`ctx:${bar(c.usedPct, 10, g)}${pct(p)} ${used}`, usageTone(p)));
+    }
   }
-  if (o.show.cost && n.cost.usd !== null) out.push(seg(estUsd(n.cost.usd), 'dim'));
-  if (o.show.cacheMetrics && n.cache?.hitRatio !== null && n.cache?.hitRatio !== undefined) {
-    out.push(seg(`cache:${pct(n.cache.hitRatio * 100)}${o.preset === 'full' && n.cache.warm !== null ? (n.cache.warm ? ' warm' : ' cold') : ''}`, n.cache.hitRatio >= 0.7 ? 'good' : 'warn'));
+  if (o.show.cost) out.push(seg(n.cost.usd === null ? `~$${UNKNOWN}` : estUsd(n.cost.usd)));
+  if (o.show.cacheMetrics) {
+    const share = cacheReadShare(n.context);
+    out.push(seg(`cache:${share === null ? UNKNOWN : pct(share)}`));
   }
   return out;
 }
 
-function counterSegs(m: HudModel, o: Required<LayoutOptions>): Seg[] {
-  const t = m.telemetry;
-  const s = t.snapshot;
-  if (!s || t.state !== 'on') {
-    if (o.preset !== 'full') return [];
-    const why = t.state === 'off' ? 'off (telemetry.enabled)' : t.state === 'uninitialized' ? 'n/a (kilamu init)' : 'n/a';
-    return [seg(`counters:${why}`, 'dim')];
-  }
+// ------------------------------------------------------------------ line 3
+
+function line3(m: HudModel, o: Required<LayoutOptions>): Seg[] {
+  const s = m.telemetry.state === 'on' ? m.telemetry.snapshot : null;
+  const v = (n: number | undefined): string => (n === undefined ? UNKNOWN : String(n));
   const g = o.glyphs;
   const out: Seg[] = [];
   if (o.show.toolCalls) {
-    out.push(seg(`${g.tools}${s.tools.calls}`));
-    if (s.tools.failed > 0) out.push(seg(`fail:${s.tools.failed}`, 'bad'));
+    out.push(seg(`${g.tools}${v(s?.tools.calls)}`));
+    out.push(seg(`fail:${v(s?.tools.failed)}`, s && s.tools.failed > 0 ? 'bad' : 'plain'));
   }
-  if (o.show.skills) out.push(seg(`SKL:${s.skills.unique}`));
-  if (o.show.mcp) out.push(seg(`MCP:${s.mcp.servers}`, s.mcp.failed > 0 ? 'warn' : 'plain'));
-  if (o.show.subagents) {
-    out.push(seg(`${g.agents}${s.subagents.active}`, s.subagents.active > 0 ? 'accent' : 'plain'));
-    out.push(seg(`SUB:${s.subagents.total}`));
-  }
-  if (o.show.teams && (s.teammates.total > 0 || s.teammates.teams > 0)) out.push(seg(`TEAM:${s.teammates.active}/${s.teammates.total}`));
-  if (o.show.hooks) out.push(seg(`HOOK:${s.hooks.unique}/${s.hooks.registered}`, s.hooks.failed > 0 ? 'warn' : 'plain'));
+  if (o.show.skills) out.push(seg(`SKL:${v(s?.skills.calls)}`));
+  if (o.show.mcp) out.push(seg(`MCP:${v(s?.mcp.calls)}`));
+  if (o.show.subagents) out.push(seg(`${g.agents}${v(s?.subagents.active)}`), seg(`SUB:${v(s?.subagents.total)}`));
+  if (o.show.hooks) out.push(seg(`HOOK:${v(s?.hooks.unique)}/${v(s?.hooks.registered)}`));
+  // Last, so the seven fields above keep their order (and TEAM is the first to go on a narrow terminal).
+  if (o.show.teams && s && (s.teammates.total > 0 || s.teammates.teams > 0)) out.push(seg(`TEAM:${s.teammates.active}/${s.teammates.total}`));
   return out;
 }
 
-function executionSegs(m: HudModel, o: Required<LayoutOptions>): Seg[] {
+// ------------------------------------------------------------- execution
+
+/** The Kilamu execution line: only while an execution exists (never `?`: no execution means no line). */
+function executionLine(m: HudModel, o: Required<LayoutOptions>): Seg[] {
   const e = m.execution;
   if (!e || !o.show.taskProgress) return [];
   const verified = e.counts.VERIFIED ?? 0;
@@ -193,6 +200,7 @@ function executionSegs(m: HudModel, o: Required<LayoutOptions>): Seg[] {
 
 // ------------------------------------------------------------- full extras
 
+/** `full` only: the latest request's tokens, API time and lines changed; a counters detail row; the running agents. */
 function detailLines(m: HudModel, o: Required<LayoutOptions>): Seg[][] {
   const n = m.native;
   const lines: Seg[][] = [];
@@ -224,54 +232,56 @@ function detailLines(m: HudModel, o: Required<LayoutOptions>): Seg[][] {
   return lines;
 }
 
+// ------------------------------------------------------------- minimal
+
+/** `minimal`: `[KILAMU v0.1.0] | Opus 5.5 | ctx:38% | branch:main +2 !3` (the branch and its symbols are one field). */
+function minimalLine(m: HudModel, o: Required<LayoutOptions>): Seg[] {
+  const id = line1(m, o);
+  const out: Seg[] = [id[0]!];
+  if (o.show.model) out.push(seg(m.native.model.name ?? m.native.model.id ?? UNKNOWN));
+  if (o.show.context) {
+    const c = m.native.context.usedPct;
+    out.push(c === null ? seg(`ctx:${UNKNOWN}`) : seg(`ctx:${pct(Math.round(c))}`, usageTone(Math.round(c))));
+  }
+  if (id.length > 1) out.push(seg(id.slice(1).map((x) => x.text).join(SPACE), id[1]!.tone));
+  return out;
+}
+
 // ------------------------------------------------------------------ layout
 
-/** Break a line into rows at segment boundaries so no row exceeds `width`; a lone oversized segment is clipped. */
-function wrap(line: Seg[], width: number | null, g: Glyphs): Seg[][] {
-  if (!width || width <= 0) return [line];
-  const rows: Seg[][] = [];
-  let row: Seg[] = [];
+/**
+ * Fit a line to `width` by dropping whole fields from its right end. Only a first field that alone is
+ * wider than the terminal is cut (with the ellipsis), so the line never overflows.
+ */
+function fit(line: Seg[], sep: string, width: number | null, g: Glyphs): Seg[] {
+  if (!width || width <= 0 || !line.length) return line;
+  const out: Seg[] = [];
   let used = 0;
-  for (const s0 of line) {
-    let s = s0;
-    if (visibleWidth(s.text) > width) s = { ...s, text: clip(s.text, width, g) };
-    const sw = visibleWidth(s.text);
-    const add = row.length ? SEP.length + sw : sw;
-    if (row.length && used + add > width) {
-      rows.push(row);
-      row = [s];
-      used = sw;
-    } else {
-      row.push(s);
-      used += add;
-    }
+  for (const s of line) {
+    const add = (out.length ? sep.length : 0) + visibleWidth(s.text);
+    if (used + add > width) break;
+    out.push(s);
+    used += add;
   }
-  if (row.length) rows.push(row);
-  return rows;
+  if (!out.length) out.push({ ...line[0]!, text: clipWidth(line[0]!.text, width, g.ellipsis) });
+  return out;
 }
 
-function paintRow(row: Seg[], color: boolean): string {
-  return row.map((s) => paint(s.text, s.tone, color)).join(paint(SEP, 'dim', color));
+function paintRow(row: Seg[], sep: string, color: boolean): string {
+  return row.map((s) => paint(s.text, s.tone, color)).join(sep === SPACE ? SPACE : paint(sep, 'dim', color));
 }
 
-/** Render the statusline for a preset. Returns one string; rows are separated by `\n`. */
+/** Render the statusline; lines are joined by `\n` (a line whose every field `hud.show` hides is left out). */
 export function renderHud(m: HudModel, opts: LayoutOptions): string {
   const o: Required<LayoutOptions> = { show: ALL_SHOWN, ...opts };
-  let lines: Seg[][];
-  if (o.preset === 'minimal') {
-    const one = [...identity(m, o).slice(0, 1), ...modelSegs(m, o, true)];
-    const c = m.native.context.usedPct;
-    if (o.show.context && c !== null) one.push(seg(`ctx:${pct(c)}`, healthTone(c, 70, 85)));
-    const branch = identity(m, o)[1];
-    if (branch) one.push(branch);
-    lines = [one];
-  } else {
-    lines = [identity(m, o), modelSegs(m, o, false), limitSegs(m, o), sessionSegs(m, o), counterSegs(m, o), executionSegs(m, o)];
-    if (o.preset === 'full') lines.push(...detailLines(m, o));
-  }
+  const lines: Array<[Seg[], string]> = o.preset === 'minimal'
+    ? [[minimalLine(m, o), SEP]]
+    : [
+      [line1(m, o), SPACE], [line2(m, o), SEP], [line3(m, o), SEP], [executionLine(m, o), SEP],
+      ...(o.preset === 'full' ? detailLines(m, o).map((l): [Seg[], string] => [l, SEP]) : []),
+    ];
   return lines
-    .filter((l) => l.length > 0)
-    .flatMap((l) => wrap(l, o.width, o.glyphs))
-    .map((r) => paintRow(r, o.color))
+    .filter(([l]) => l.length > 0)
+    .map(([l, sep]) => paintRow(fit(l, sep, o.width, o.glyphs), sep, o.color))
     .join('\n');
 }

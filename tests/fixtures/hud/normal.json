@@ -1,0 +1,102 @@
+{
+  "description": "The spec example: every field live, dirty repo ahead of upstream. The Claude Code version, worktree, fast mode and prompt_cache hit_ratio in the payload must not appear.",
+  "preset": "focused",
+  "execution": null,
+  "budgetPct": null,
+  "nowMs": 1796126400000,
+  "env": {},
+  "colors": false,
+  "glyphs": "emoji",
+  "kilamuVersion": "0.1.0",
+  "payload": {
+    "session_id": "fixture-session",
+    "version": "2.1.333",
+    "model": {
+      "id": "claude-opus-5-5",
+      "display_name": "Opus 5.5"
+    },
+    "effort": {
+      "level": "high"
+    },
+    "thinking": {
+      "enabled": true
+    },
+    "fast_mode": false,
+    "context_window": {
+      "used_percentage": 38,
+      "remaining_percentage": 62,
+      "context_window_size": 1000000,
+      "total_input_tokens": 5000000,
+      "total_output_tokens": 90000,
+      "current_usage": {
+        "input_tokens": 1000,
+        "cache_creation_input_tokens": 3000,
+        "cache_read_input_tokens": 376000,
+        "output_tokens": 2000
+      }
+    },
+    "rate_limits": {
+      "five_hour": {
+        "used_percentage": 49,
+        "resets_at": 1796126940
+      },
+      "seven_day": {
+        "used_percentage": 87,
+        "resets_at": 1796511600
+      }
+    },
+    "cost": {
+      "total_cost_usd": 19.2,
+      "total_duration_ms": 13560000,
+      "total_api_duration_ms": 600000,
+      "total_lines_added": 10,
+      "total_lines_removed": 2
+    },
+    "prompt_cache": {
+      "hit_ratio": 0.5,
+      "warm": true
+    },
+    "workspace": {
+      "project_dir": "/work/p",
+      "current_dir": "/work/p",
+      "git_worktree": "wt-a"
+    }
+  },
+  "git": {
+    "branch": "main",
+    "detached": false,
+    "changed": 5,
+    "ahead": 1,
+    "behind": 0,
+    "staged": 2,
+    "modified": 3,
+    "untracked": 1,
+    "conflicts": 0,
+    "stashes": 0
+  },
+  "telemetry": {
+    "state": "on",
+    "snapshot": {
+      "tools": {
+        "calls": 235,
+        "failed": 2
+      },
+      "skills": {
+        "calls": 1,
+        "unique": 1
+      },
+      "mcp": {
+        "calls": 0,
+        "servers": 0
+      },
+      "subagents": {
+        "active": 0,
+        "total": 0
+      },
+      "hooks": {
+        "unique": 3,
+        "registered": 12
+      }
+    }
+  }
+}

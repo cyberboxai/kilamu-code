@@ -1,0 +1,3 @@
+[1;32m[KILAMU v0.1.0][0m [36mbranch:main[0m [33m+2[0m [33m!3[0m [33m?1[0m [33m↑1[0m
+Model: Opus 5.5[2m | [0meffort:high[2m | [0mthinking:on[2m | [0m[32m5h:[█████░░░]59%(9m)[0m[2m | [0m[33m7d:[███████░]85%(4d11h)[0m[2m | [0msession:3h46m[2m | [0m[31mctx:[█████████░]86% 380K/1.0M[0m[2m | [0m~$19[2m | [0mcache:99%
+🔧235[2m | [0m[31mfail:2[0m[2m | [0mSKL:1[2m | [0mMCP:0[2m | [0m🤖0[2m | [0mSUB:0[2m | [0mHOOK:3/12

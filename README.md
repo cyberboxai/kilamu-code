@@ -70,33 +70,33 @@ kilamu hud uninstall            # restores what was there before
 
 Setup refuses to replace an existing statusline unless you pass `--force`, and always keeps a backup. The statusline runs an update-safe shim in `~/.config/kilamu-code/`.
 
-**Statusline** (`focused` preset, rendered by the implementation from a sample statusline payload and test hook events; counters appear in projects where `kilamu init` ran):
+**Statusline** (`focused` preset, rendered by the implementation from the `normal` test fixture; counters appear in projects where `kilamu init` ran):
 
 ```text
-[KILAMU v0.1.0] | branch:main | CC v2.1.332
-Model: Opus 5.5 | effort:high | thinking:on
-5h:[███░░░░░]36%(2h24m) | 7d:[██████░░]81%(2d10h)
-session:49m | ctx:[███░░░░░░░]25% 50K/200K | ~$0.42 | cache:91%
-🔧4 | fail:1 | SKL:1 | MCP:0 | 🤖1 | SUB:1 | HOOK:4/12
+[KILAMU v0.1.0] branch:main +2 !3 ?1 ↑1
+Model: Opus 5.5 | effort:high | thinking:on | 5h:[████░░░░]49%(9m) | 7d:[███████░]87%(4d11h) | session:3h46m | ctx:[████░░░░░░]38% 380K/1.0M | ~$19 | cache:99%
+🔧235 | fail:2 | SKL:1 | MCP:0 | 🤖0 | SUB:0 | HOOK:3/12
 ```
 
-`minimal`: `[KILAMU v0.1.0] | Opus 5.5 | ctx:25% | branch:main`. `full` adds token, counter and agent detail. Switch with `kilamu hud preset minimal|focused|full [--scope user]`.
+A value that is not available shows `?` (`n/a` for the usage limits), never an estimate. Lines too wide for the terminal drop whole fields from the right. While a Kilamu execution exists a fourth line shows it (`exec: | TASK: | AGT: | blocked: | budget:`). `minimal`: `[KILAMU v0.1.0] | Opus 5.5 | ctx:38% | branch:main +2 !3 ?1 ↑1`. `full` adds token, counter and agent detail. Switch with `kilamu hud preset minimal|focused|full [--scope user]`.
 
 | Shown | Meaning |
 |---|---|
-| `[KILAMU v…]` / `CC v…` | Installed Kilamu Code version / Claude Code version |
+| `[KILAMU v…]` | Installed Kilamu Code version |
+| `branch:` `+` `!` `?` `↑` `↓` `=` `$` `✓` | Branch, then staged, modified, untracked, ahead, behind, conflicted, stashed; `✓` when clean and in sync (legend in [docs/HUD.md](docs/HUD.md#git-symbols)) |
 | `effort:` `thinking:` | Claude Code's reasoning effort and extended thinking |
 | `5h:` `7d:` | Share of your usage window consumed, and time to reset (claude.ai subscribers only) |
 | `ctx:` | Context window used, tokens used / window size |
 | `~$` | Claude Code's own cost estimate (not an invoice) |
+| `cache:` | Cache read tokens / total input tokens of the latest request |
 | `🔧` `fail:` | Tool calls this session (main thread and subagents), and failures |
-| `SKL:` `MCP:` | Distinct skills used, distinct MCP servers called |
+| `SKL:` `MCP:` | Skill invocations, MCP tool calls |
 | `🤖` `SUB:` | Subagents running now, subagents spawned this session |
+| `HOOK:` | Distinct Kilamu hooks that fired / enabled |
 | `TEAM:` | Teammates active / seen (Agent Teams) |
-| `HOOK:` | Distinct Kilamu hooks that ran / enabled |
 | `exec:` `TASK:` `AGT:` | Active Kilamu execution, verified / total tasks, Kilamu tasks running |
 
-Every other segment (`Model:`, `branch:`/`wt:`, `fast:`, `session:`, `cache:`, `blocked:`, `budget:`) and its source is listed in [docs/STATUSLINE_DATA_SOURCES.md](docs/STATUSLINE_DATA_SOURCES.md).
+Sources for every field: [docs/STATUSLINE_DATA_SOURCES.md](docs/STATUSLINE_DATA_SOURCES.md).
 
 **Dashboard**: `kilamu hud show` (`--view analytics|verbose`; `kilamu hud watch` keeps it live in a second terminal):
 
