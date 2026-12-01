@@ -1,0 +1,5 @@
+{
+  "name": "mini-web",
+  "private": true,
+  "scripts": { "test": "node --test", "lint": "eslint web", "typecheck": "tsc --noEmit", "build": "tsc", "start": "node web/src/index.js" }
+}

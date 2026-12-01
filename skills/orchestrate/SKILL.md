@@ -17,7 +17,7 @@ Optimise for **verified engineering output per token**. You decompose the work, 
 
 ## 1. Orient cheaply
 1. `kilamu status` — if an ACTIVE execution matches this objective, use the `resume` skill instead of re-planning.
-2. `kilamu index` (incremental; fast after the first run), then `kilamu context "<objective>" --budget 6000`. Read only what the pack points to.
+2. `kilamu index` (incremental; fast after the first run), then `kilamu context "<objective>" --budget 6000`. Read only what the pack points to; before reading many files, ask `kilamu-map who-imports|tests-for|symbols <file>`.
 3. `kilamu memory search "<keywords>"` — reuse VERIFIED knowledge; treat UNVERIFIED items as hints.
 4. `kilamu checks` lists the project's detected build/test/lint commands — use them in acceptance criteria.
 
