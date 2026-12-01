@@ -1,0 +1,128 @@
+starting worker
+starting worker
+starting worker
+processing batch 0
+processing batch 1
+processing batch 2
+processing batch 3
+processing batch 4
+processing batch 5
+processing batch 6
+processing batch 7
+processing batch 8
+processing batch 9
+processing batch 10
+processing batch 11
+processing batch 12
+processing batch 13
+processing batch 14
+processing batch 15
+processing batch 16
+processing batch 17
+processing batch 18
+processing batch 19
+processing batch 20
+processing batch 21
+processing batch 22
+processing batch 23
+processing batch 24
+processing batch 25
+processing batch 26
+processing batch 27
+processing batch 28
+processing batch 29
+processing batch 30
+processing batch 31
+processing batch 32
+processing batch 33
+processing batch 34
+processing batch 35
+processing batch 36
+processing batch 37
+processing batch 38
+processing batch 39
+processing batch 40
+processing batch 41
+processing batch 42
+processing batch 43
+processing batch 44
+processing batch 45
+processing batch 46
+processing batch 47
+processing batch 48
+processing batch 49
+processing batch 50
+processing batch 51
+processing batch 52
+processing batch 53
+processing batch 54
+processing batch 55
+processing batch 56
+processing batch 57
+processing batch 58
+processing batch 59
+processing batch 60
+processing batch 61
+processing batch 62
+processing batch 63
+processing batch 64
+processing batch 65
+processing batch 66
+processing batch 67
+processing batch 68
+processing batch 69
+processing batch 70
+processing batch 71
+processing batch 72
+processing batch 73
+processing batch 74
+processing batch 75
+processing batch 76
+processing batch 77
+processing batch 78
+processing batch 79
+Traceback (most recent call last):
+  File "/work/proj/app/main.py", line 40, in <module>
+    run()
+  File "/work/proj/app/service.py", line 12, in run
+    client.get(url)
+  File "/usr/lib/python3.12/site-packages/requests/api.py", line 73, in get
+    return request('get', url)
+  File "/usr/lib/python3.12/site-packages/requests/sessions.py", line 589, in request
+    resp = self.send(prep)
+  File "/work/proj/.venv/lib/python3.12/site-packages/urllib3/pool.py", line 10, in send
+    raise exc
+ConnectionRefusedNope: [Errno 111] connection refused to db
+retry scheduled 0
+retry scheduled 1
+retry scheduled 2
+retry scheduled 3
+retry scheduled 4
+retry scheduled 5
+
+TypeError: Cannot read properties of undefined (reading 'id')
+    at getUser (/work/web/src/users.ts:21:15)
+    at Layer.handle (/work/web/node_modules/express/lib/router/layer.js:95:5)
+    at next (/work/web/node_modules/express/lib/router/route.js:149:13)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at main (/work/web/src/index.ts:8:3)
+shutting down worker 0
+shutting down worker 1
+shutting down worker 2
+shutting down worker 3
+shutting down worker 4
+shutting down worker 5
+shutting down worker 6
+shutting down worker 7
+shutting down worker 8
+shutting down worker 9
+shutting down worker 10
+shutting down worker 11
+shutting down worker 12
+shutting down worker 13
+shutting down worker 14
+shutting down worker 15
+shutting down worker 16
+shutting down worker 17
+shutting down worker 18
+shutting down worker 19

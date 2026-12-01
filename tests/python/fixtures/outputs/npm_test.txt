@@ -1,0 +1,110 @@
+> mini@1.0.0 test
+> vitest run
+
+ RUN  v2.1.0 /work/web
+
+ ✓ src/feature00.test.ts (4 tests) 12ms
+ ✓ src/feature01.test.ts (4 tests) 12ms
+ ✓ src/feature02.test.ts (4 tests) 12ms
+ ✓ src/feature03.test.ts (4 tests) 12ms
+ ✓ src/feature04.test.ts (4 tests) 12ms
+ ✓ src/feature05.test.ts (4 tests) 12ms
+ ✓ src/feature06.test.ts (4 tests) 12ms
+ ✓ src/feature07.test.ts (4 tests) 12ms
+ ✓ src/feature08.test.ts (4 tests) 12ms
+ ✓ src/feature09.test.ts (4 tests) 12ms
+ ✓ src/feature10.test.ts (4 tests) 12ms
+ ✓ src/feature11.test.ts (4 tests) 12ms
+ ✓ src/feature12.test.ts (4 tests) 12ms
+ ✓ src/feature13.test.ts (4 tests) 12ms
+ ✓ src/feature14.test.ts (4 tests) 12ms
+ ✓ src/feature15.test.ts (4 tests) 12ms
+ ✓ src/feature16.test.ts (4 tests) 12ms
+ ✓ src/feature17.test.ts (4 tests) 12ms
+ ✓ src/feature18.test.ts (4 tests) 12ms
+ ✓ src/feature19.test.ts (4 tests) 12ms
+ ✓ src/feature20.test.ts (4 tests) 12ms
+ ✓ src/feature21.test.ts (4 tests) 12ms
+ ✓ src/feature22.test.ts (4 tests) 12ms
+ ✓ src/feature23.test.ts (4 tests) 12ms
+ ✓ src/feature24.test.ts (4 tests) 12ms
+ ✓ src/feature25.test.ts (4 tests) 12ms
+ ✓ src/feature26.test.ts (4 tests) 12ms
+ ✓ src/feature27.test.ts (4 tests) 12ms
+ ✓ src/feature28.test.ts (4 tests) 12ms
+ ✓ src/feature29.test.ts (4 tests) 12ms
+ ✓ src/feature30.test.ts (4 tests) 12ms
+ ✓ src/feature31.test.ts (4 tests) 12ms
+ ✓ src/feature32.test.ts (4 tests) 12ms
+ ✓ src/feature33.test.ts (4 tests) 12ms
+ ✓ src/feature34.test.ts (4 tests) 12ms
+ ✓ src/feature35.test.ts (4 tests) 12ms
+ ✓ src/feature36.test.ts (4 tests) 12ms
+ ✓ src/feature37.test.ts (4 tests) 12ms
+ ✓ src/feature38.test.ts (4 tests) 12ms
+ ✓ src/feature39.test.ts (4 tests) 12ms
+ ✓ src/feature40.test.ts (4 tests) 12ms
+ ✓ src/feature41.test.ts (4 tests) 12ms
+ ✓ src/feature42.test.ts (4 tests) 12ms
+ ✓ src/feature43.test.ts (4 tests) 12ms
+ ✓ src/feature44.test.ts (4 tests) 12ms
+ ✓ src/feature45.test.ts (4 tests) 12ms
+ ✓ src/feature46.test.ts (4 tests) 12ms
+ ✓ src/feature47.test.ts (4 tests) 12ms
+ ✓ src/feature48.test.ts (4 tests) 12ms
+ ✓ src/feature49.test.ts (4 tests) 12ms
+ ✓ src/feature50.test.ts (4 tests) 12ms
+ ✓ src/feature51.test.ts (4 tests) 12ms
+ ✓ src/feature52.test.ts (4 tests) 12ms
+ ✓ src/feature53.test.ts (4 tests) 12ms
+ ✓ src/feature54.test.ts (4 tests) 12ms
+ ✓ src/feature55.test.ts (4 tests) 12ms
+ ✓ src/feature56.test.ts (4 tests) 12ms
+ ✓ src/feature57.test.ts (4 tests) 12ms
+ ✓ src/feature58.test.ts (4 tests) 12ms
+ ✓ src/feature59.test.ts (4 tests) 12ms
+ ✓ src/feature60.test.ts (4 tests) 12ms
+ ✓ src/feature61.test.ts (4 tests) 12ms
+ ✓ src/feature62.test.ts (4 tests) 12ms
+ ✓ src/feature63.test.ts (4 tests) 12ms
+ ✓ src/feature64.test.ts (4 tests) 12ms
+ ✓ src/feature65.test.ts (4 tests) 12ms
+ ✓ src/feature66.test.ts (4 tests) 12ms
+ ✓ src/feature67.test.ts (4 tests) 12ms
+ ✓ src/feature68.test.ts (4 tests) 12ms
+ ✓ src/feature69.test.ts (4 tests) 12ms
+ ✓ src/feature70.test.ts (4 tests) 12ms
+ ✓ src/feature71.test.ts (4 tests) 12ms
+ ✓ src/feature72.test.ts (4 tests) 12ms
+ ✓ src/feature73.test.ts (4 tests) 12ms
+ ✓ src/feature74.test.ts (4 tests) 12ms
+ ✓ src/feature75.test.ts (4 tests) 12ms
+ ✓ src/feature76.test.ts (4 tests) 12ms
+ ✓ src/feature77.test.ts (4 tests) 12ms
+ ✓ src/feature78.test.ts (4 tests) 12ms
+ ✓ src/feature79.test.ts (4 tests) 12ms
+ ✓ src/feature80.test.ts (4 tests) 12ms
+ ✓ src/feature81.test.ts (4 tests) 12ms
+ ✓ src/feature82.test.ts (4 tests) 12ms
+ ✓ src/feature83.test.ts (4 tests) 12ms
+ ✓ src/feature84.test.ts (4 tests) 12ms
+ ✓ src/feature85.test.ts (4 tests) 12ms
+ ✓ src/feature86.test.ts (4 tests) 12ms
+ ✓ src/feature87.test.ts (4 tests) 12ms
+ ✓ src/feature88.test.ts (4 tests) 12ms
+ ✓ src/feature89.test.ts (4 tests) 12ms
+ ❯ src/format.test.ts (2 tests | 1 failed) 8ms
+   × fmt trims input
+     → expected 'a ' to be 'a' // Object.is equality
+
+ FAIL  src/format.test.ts > fmt trims input
+AssertionError: expected 'a ' to be 'a'
+ ❯ src/format.test.ts:5:22
+      3| it('fmt trims input', () => {
+      4|   const v = fmt(' a ');
+    5|   expect(v).toBe('a');
+
+ Test Files  1 failed | 90 passed (91)
+      Tests  1 failed | 361 passed (362)
+   Duration  2.31s
+npm ERR! Test failed.  See above for more details.

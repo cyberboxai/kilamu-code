@@ -44,3 +44,9 @@ Location note: the mission asked for `.kilamu/docs/hooks-notes.md`. `.kilamu/` i
 ## Plugin environment
 
 `${CLAUDE_PLUGIN_ROOT}` (plugin install dir), `${CLAUDE_PROJECT_DIR}` (project root where the session started, unchanged in worktrees) and `${CLAUDE_PLUGIN_DATA}` are exported to hook processes.
+
+## Wiring decision: compact output runner (capability 4)
+
+Option chosen: **a short rule**, not a PreToolUse rewrite. `agents/developer.md` and `skills/orchestrate/SKILL.md` tell agents to run noisy commands (tests, builds, installs) as `kilamu-run <cmd>` (`bin/kilamu-run` calls `scripts/run_compact.sh`).
+
+Why: a rewrite is possible (`updatedInput`), but the page documents it only together with `permissionDecision: "allow"`, which auto approves the rewritten command and so would skip the user's own permission prompts for installs and builds, or `"ask"`, which prompts on every rewritten call. Its behaviour without a decision is NOT STATED, and verifying it needs a live session (not zero cost). Security ranks above convenience, so the runner stays opt in per command.

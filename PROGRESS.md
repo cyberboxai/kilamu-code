@@ -7,8 +7,8 @@ Resume from this section alone. Mission: four capabilities (repo map, post edit 
 - Kilamu execution: `ex_0mx52bxizf0eaa21c95` (SINGLE). Tasks: T0 foundation, T1 repo map, T2 compact output, T3 post edit hook, T4 triage, T5 integration and reports. `kilamu status` shows where it stands.
 - Baseline (2026-12-01, `sh scripts/check_all.sh` on the new branch before behaviour changes): typecheck clean; vitest 59 files, 927 passed, 2 skipped, 0 failed; practices check consistent with HEAD (it later flagged a shifted line number caused by the T0 config edit, fixed by regenerating `PRACTICES_STATUS.md`).
 - Decisions: flags live in a new `features` section of the TS config schema (the engine rejects unknown keys). Hook notes are in `docs/HOOKS_NOTES.md`, not `.kilamu/docs/` (git ignored). The plugin has no CLAUDE.md, so the short rules go into `agents/developer.md`, `agents/researcher.md` and `skills/orchestrate/SKILL.md`, and the scripts are reachable as bare commands through `bin/` shims. The post edit hook uses the same trust rule as the other Kilamu hooks.
-- Done: T0 VERIFIED (commit "feat(config): add capability flags and shared Python helper"). T1 VERIFIED (commit "feat(repomap): ...").
-- Next: T2 compact output runner.
+- Done: T0 VERIFIED (commit "feat(config): add capability flags and shared Python helper"). T1 VERIFIED (commit "feat(repomap): ..."). T2 VERIFIED (commit "feat(compact): ..."), wiring by rule, reason in docs/HOOKS_NOTES.md.
+- Next: T3 post edit checks hook.
 - Blocked: nothing.
 
 ## Practices conformance work (complete, branch `feat/practices-conformance`)
