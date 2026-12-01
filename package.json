@@ -21,6 +21,7 @@
     "bench": "node --disable-warning=ExperimentalWarning scripts/bench.ts",
     "validate:plugin": "claude plugin validate .",
     "check": "npm run typecheck && npm test",
+    "test:py": "python3 -m unittest discover -s tests/python -t .",
     "check:practices": "python3 -I scripts/check_practices.py --check",
     "check:all": "sh scripts/check_all.sh"
   },

@@ -72,6 +72,16 @@ export interface KilamuConfig {
   hud: HudConfig;
   /** Terminal Intelligence: session messages and `kilamu hud log` (docs/VERBOSITY_CONFIGURATION.md). Also user-scope. */
   terminal: TerminalConfig;
+  /**
+   * Switches for the Python capability scripts (read by scripts/kilamu_common.py): repo map, post edit
+   * checks hook, triage and compact output runner. Each one does nothing when its flag is false.
+   */
+  features: {
+    repomap: boolean;
+    checks_hook: boolean;
+    triage: boolean;
+    compact_output: boolean;
+  };
 }
 
 export const VERBOSITY_LEVELS = ['quiet', 'normal', 'verbose', 'debug'] as const;
@@ -169,6 +179,12 @@ export const DEFAULT_CONFIG: KilamuConfig = {
   telemetry: {
     enabled: true,
     retentionDays: 30,
+  },
+  features: {
+    repomap: true,
+    checks_hook: true,
+    triage: true,
+    compact_output: true,
   },
   hud: {
     preset: 'focused',
