@@ -5,6 +5,7 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 ## [Unreleased]
 ### Added
 - **Adopted from OMC and ECC (opt-in, off by default; `ADOPTION.md`, `THIRD_PARTY_NOTICES.md`).**
+  - Notice audit `scripts/check_notices.py`, run by `scripts/check_all.sh`: fails when a copied file lacks its provenance header or its `THIRD_PARTY_NOTICES.md` row, when a source licence text is missing, or when a file names OMC or ECC without a header or a "no code was copied" statement.
   - One orchestrator loop per worktree, adapted from OMC `session-lock.ts`: `kilamu loop acquire|heartbeat|release|status --owner <id>` (off until `adopted.loopLock` is true; `acquire` exits 3 when another loop holds the lock). Exclusive creation, stale detection by age, host, PID and process start time, plus a heartbeat TTL.
   - Git hook bypass check, reimplemented from the ECC `block-no-verify` idea (all profiles): asks before `--no-verify`, `git commit -n` (also in clusters such as `-an`), `git -c core.hooksPath=...`, setting `core.hooksPath` with `git config`, and `HUSKY=0`.
   - Linter and formatter config protection, adapted from ECC `config-protection.js` (profiles standard and strict): asks before an existing `.eslintrc*`, `eslint.config.*`, Prettier, Biome, Ruff, Stylelint or markdownlint config, or their ignore files, is modified; creating a new one stays allowed.

@@ -18,4 +18,5 @@ npm run --silent typecheck
 # shellcheck disable=SC2086
 npx vitest run $EXCLUDE
 python3 -I scripts/check_practices.py --check ${1:-}
+python3 -I scripts/check_notices.py
 echo "check_all: OK"
