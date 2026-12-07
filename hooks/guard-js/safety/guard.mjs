@@ -215,6 +215,46 @@ function checkGit(w, seg) {
     if (sub === 'filter-branch' || sub === 'filter-repo' || sub === 'update-ref' && w.includes('-d')) return r('ask', 'git-history-rewrite', 'rewrites repository history');
     return null;
 }
+function isStatePath(x, stateVars) {
+    const p = x.replace(/^[<>]+/, '').replace(/^["']|["']$/g, '');
+    const ref = /\$\{?([A-Za-z_][A-Za-z0-9_]*)/.exec(p);
+    if (ref && stateVars.has(ref[1])) return true;
+    const m = /(^|\/)\.kilamu(\/|$)/.exec(p);
+    if (!m) return false;
+    const rest = p.slice(m.index + m[0].length);
+    return !/^cache(\/|$)/.test(rest) || /(^|\/)\.\.(\/|$)/.test(rest);
+}
+const STATE_WRITERS_ALL = /^(rm|rmdir|unlink|shred|truncate|mv|tee|touch|chmod|chown|sqlite3)$/;
+const STATE_WRITERS_DEST = /^(cp|install|ln|rsync)$/;
+function checkStateTamper(cmd) {
+    if (!cmd.includes('.kilamu')) return null;
+    const stateVars = new Set();
+    for (const m of cmd.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|]+)/g)){
+        if (isStatePath(m[2], stateVars)) stateVars.add(m[1]);
+    }
+    const state = (x)=>isStatePath(x, stateVars);
+    const deny = r('deny', 'kilamu-state-tamper', 'Kilamu state is changed only through the kilamu CLI, never directly');
+    let inState = false;
+    for (const seg of segments(cmd)){
+        const w = unwrap(words(seg));
+        const bin = w[0] ?? '';
+        const ops = w.slice(1).filter((x)=>!x.startsWith('-'));
+        if ((bin === 'cd' || bin === 'pushd') && ops[0] !== undefined) {
+            inState = state(ops[0]);
+            continue;
+        }
+        const targets = [
+            ...seg.matchAll(/(?<![-=<])>{1,2}\|?\s*([^\s;&|<>]+)/g)
+        ].map((m)=>m[1]);
+        if (STATE_WRITERS_ALL.test(bin)) targets.push(...ops);
+        if (STATE_WRITERS_DEST.test(bin)) targets.push(...ops.slice(-1));
+        if (bin === 'dd') targets.push(...w.filter((x)=>x.startsWith('of=')).map((x)=>x.slice(3)));
+        if ((bin === 'sed' || bin === 'perl') && w.some((x)=>/^-[a-zA-Z]*i/.test(x) || x.startsWith('--in-place'))) targets.push(...ops);
+        if (bin === 'find' && w.some((x)=>x === '-delete' || x === '-exec' || x === '-execdir')) targets.push(...ops.filter((x)=>!x.startsWith('(')));
+        if (targets.length && (inState || targets.some(state))) return deny;
+    }
+    return null;
+}
 export function evaluateBash(command) {
     return evaluateBashAt(command, 0);
 }
@@ -222,9 +262,8 @@ function evaluateBashAt(command, depth) {
     const cmd = command.trim();
     if (/:\s*\(\s*\)\s*\{[^}]*:\s*\|\s*:/.test(cmd)) return r('deny', 'fork-bomb', 'fork bomb');
     if (containsSecret(cmd)) return r('deny', 'secret-in-command', 'the command contains a secret literal; pass it through an environment variable instead');
-    if (/\.kilamu\/(?!cache(\/|\s|$))/.test(cmd) && /\b(sqlite3|rm|mv|cp|tee|truncate|dd)\b|>|\bsed\s+-i/.test(cmd)) {
-        return r('deny', 'kilamu-state-tamper', 'Kilamu state is changed only through the kilamu CLI, never directly');
-    }
+    const tamper = checkStateTamper(cmd);
+    if (tamper) return tamper;
     if (/\bkilamu\b[^;&|\n]*\bconfig\s+set\b[^;&|\n]*\b(policies\.hookProfile|policies)\b/.test(cmd)) {
         return r('ask', 'hook-profile-change', 'changing policies.hookProfile can switch Kilamu hooks off, including this guard');
     }

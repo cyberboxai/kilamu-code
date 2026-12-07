@@ -215,6 +215,57 @@ function checkGit(w: string[], seg: string): GuardResult | null {
   return null;
 }
 
+/** A path inside Kilamu's data dir other than its cache (a `..` after `.kilamu` counts, so cache/../state is caught). */
+function isStatePath(x: string, stateVars: ReadonlySet<string>): boolean {
+  const p = x.replace(/^[<>]+/, '').replace(/^["']|["']$/g, '');
+  const ref = /\$\{?([A-Za-z_][A-Za-z0-9_]*)/.exec(p);
+  if (ref && stateVars.has(ref[1]!)) return true;
+  const m = /(^|\/)\.kilamu(\/|$)/.exec(p);
+  if (!m) return false;
+  const rest = p.slice(m.index + m[0].length);
+  return !/^cache(\/|$)/.test(rest) || /(^|\/)\.\.(\/|$)/.test(rest);
+}
+
+/** Programs whose every non-flag operand is written, moved or deleted. */
+const STATE_WRITERS_ALL = /^(rm|rmdir|unlink|shred|truncate|mv|tee|touch|chmod|chown|sqlite3)$/;
+/** Programs that write only their last operand (the destination). */
+const STATE_WRITERS_DEST = /^(cp|install|ln|rsync)$/;
+
+/**
+ * Kilamu state is changed only through the kilamu CLI. This looks at write positions only (redirect targets, the
+ * operands of programs that write, move or delete, `dd of=`, in-place `sed`/`perl`, `find -delete`), so a command
+ * that merely mentions the state folder in text (a heredoc, a commit message, a grep pattern) is not blocked
+ * (founder decision D-008, narrowing approved). `cd` into the state folder and shell variables holding its path
+ * count as state for the rest of the command. Nested `sh -c` and `eval` bodies reach this through evaluateBashAt.
+ */
+function checkStateTamper(cmd: string): GuardResult | null {
+  if (!cmd.includes('.kilamu')) return null;
+  const stateVars = new Set<string>();
+  for (const m of cmd.matchAll(/(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s;&|]+)/g)) {
+    if (isStatePath(m[2]!, stateVars)) stateVars.add(m[1]!);
+  }
+  const state = (x: string) => isStatePath(x, stateVars);
+  const deny = r('deny', 'kilamu-state-tamper', 'Kilamu state is changed only through the kilamu CLI, never directly');
+  let inState = false;
+  for (const seg of segments(cmd)) {
+    const w = unwrap(words(seg));
+    const bin = w[0] ?? '';
+    const ops = w.slice(1).filter((x) => !x.startsWith('-'));
+    if ((bin === 'cd' || bin === 'pushd') && ops[0] !== undefined) {
+      inState = state(ops[0]);
+      continue;
+    }
+    const targets: string[] = [...seg.matchAll(/(?<![-=<])>{1,2}\|?\s*([^\s;&|<>]+)/g)].map((m) => m[1]!);
+    if (STATE_WRITERS_ALL.test(bin)) targets.push(...ops);
+    if (STATE_WRITERS_DEST.test(bin)) targets.push(...ops.slice(-1));
+    if (bin === 'dd') targets.push(...w.filter((x) => x.startsWith('of=')).map((x) => x.slice(3)));
+    if ((bin === 'sed' || bin === 'perl') && w.some((x) => /^-[a-zA-Z]*i/.test(x) || x.startsWith('--in-place'))) targets.push(...ops);
+    if (bin === 'find' && w.some((x) => x === '-delete' || x === '-exec' || x === '-execdir')) targets.push(...ops.filter((x) => !x.startsWith('(')));
+    if (targets.length && (inState || targets.some(state))) return deny;
+  }
+  return null;
+}
+
 export function evaluateBash(command: string): GuardResult {
   return evaluateBashAt(command, 0);
 }
@@ -224,9 +275,8 @@ function evaluateBashAt(command: string, depth: number): GuardResult {
   const cmd = command.trim();
   if (/:\s*\(\s*\)\s*\{[^}]*:\s*\|\s*:/.test(cmd)) return r('deny', 'fork-bomb', 'fork bomb');
   if (containsSecret(cmd)) return r('deny', 'secret-in-command', 'the command contains a secret literal; pass it through an environment variable instead');
-  if (/\.kilamu\/(?!cache(\/|\s|$))/.test(cmd) && /\b(sqlite3|rm|mv|cp|tee|truncate|dd)\b|>|\bsed\s+-i/.test(cmd)) {
-    return r('deny', 'kilamu-state-tamper', 'Kilamu state is changed only through the kilamu CLI, never directly');
-  }
+  const tamper = checkStateTamper(cmd);
+  if (tamper) return tamper;
   // The hook profile can switch hooks off, the guard included: only a person may change it.
   if (/\bkilamu\b[^;&|\n]*\bconfig\s+set\b[^;&|\n]*\b(policies\.hookProfile|policies)\b/.test(cmd)) {
     return r('ask', 'hook-profile-change', 'changing policies.hookProfile can switch Kilamu hooks off, including this guard');
