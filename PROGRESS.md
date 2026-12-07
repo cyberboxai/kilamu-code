@@ -19,7 +19,8 @@ PRACTICES_STATUS for the 14 principles, ADOPTION, FINAL_REPORT) and root `THIRD_
 - Item 10 done: `scripts/config_scan.py`, `bin/kilamu-scan`, 11 tests, 14/14 mutations caught (the outside path test first failed for the wrong reason, fixed). Kilamu's own agents, skills and hooks: 0 findings.
 - Item 3 done: `scripts/preflight.py`, `hooks/preflight.sh` (registered for Bash, no-op unless trusted, in profile and `features.preflight`), `bin/kilamu-preflight`, 14 tests, 12/12 mutations caught. Benign twins caught two false positives in my own rules (SQL words in a grep, `.env.example`), fixed in the rules.
 - Item 11 (with 5) done: `scripts/session_save.py`, `bin/kilamu-session`, SECURITY.md warning, 9 tests, 10/10 mutations caught.
-- Next: item 4 loop lock.
+- Item 4 done: `scripts/loop_lock.py`, `bin/kilamu-lock`, 14 tests incl. 8 process races, 11/11 mutations caught. Race mutations were first caught only by chance; two deterministic tests fixed that. Not wired into the orchestrate skill (that would change prompts for everyone).
+- Next: Phase 3 full check with flags off, regenerate root PRACTICES_STATUS.md, Phase 4 report.
 - Blocked: nothing.
 
 ## Context and feedback capabilities (in progress, branch `feat/context-feedback-capabilities`)
