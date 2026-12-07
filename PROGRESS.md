@@ -13,7 +13,8 @@ PRACTICES_STATUS for the 14 principles, ADOPTION, FINAL_REPORT) and root `THIRD_
 - Phase 1 done: `docs/adoption/ADOPTION.md`, 8 build items.
 - Baseline: running.
 - Item 1 (with 2) done: `scripts/evidence_gate.py`, `bin/kilamu-evidence`, 11 tests, mutation check 8/8 caught.
-- Next: item 7 fresh review bundle.
+- Item 7 done: `scripts/review_bundle.py`, `bin/kilamu-review`, 14 tests; mutation check first left 1 of 10 alive (a missing criterion was only caught through the APPROVE rule), test strengthened, now 10/10.
+- Next: item 8 hook profiles.
 - Blocked: nothing.
 
 ## Context and feedback capabilities (in progress, branch `feat/context-feedback-capabilities`)
