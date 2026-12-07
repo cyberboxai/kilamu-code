@@ -16,6 +16,22 @@ from pathlib import Path
 from typing import Any
 
 FLAGS = ("repomap", "checks_hook", "triage", "compact_output")
+# Capabilities adopted from oh-my-claudecode and ecc (docs/adoption/ADOPTION.md): off unless set to true.
+OPT_IN_FLAGS = ("evidence_gate", "fresh_review", "install_manifest", "config_scan", "preflight", "session_save", "loop_lock")
+# Exit code of a capability CLI whose flag is off, so "disabled" is never mistaken for "passed".
+EXIT_DISABLED = 3
+
+# Hook profiles (``policies.hookProfile``). "full" is the default and the behaviour before profiles existed;
+# every hook in a profile still obeys its own switch. Same table as hooks/profile.sh and src/cli/hook-gate.ts.
+HOOK_IDS = ("guard", "preflight", "session-start", "pre-compact", "task-completed", "session-end",
+            "post-tool-use", "track-read", "telemetry")
+HOOK_PROFILES: dict[str, frozenset[str]] = {
+    "none": frozenset(),
+    "minimal": frozenset({"guard"}),
+    "core": frozenset({"guard", "preflight", "session-start", "pre-compact", "task-completed", "session-end"}),
+    "full": frozenset(HOOK_IDS),
+}
+DEFAULT_POLICIES: dict[str, Any] = {"hookProfile": "full", "preflightMode": "advisory", "scanFailOn": "high", "evidenceMaxRuns": 5}
 
 
 def project_root(start: str | os.PathLike[str] | None = None) -> Path:
@@ -52,13 +68,49 @@ def load_config(root: Path) -> dict[str, Any]:
 
 
 def flag_enabled(name: str, root: Path) -> bool:
-    """``features.<name>`` from the project config; true unless explicitly set to false."""
-    if name not in FLAGS:
+    """``features.<name>`` from the project config. The four capability flags are true unless set to false;
+    the adopted (opt-in) flags are false unless set to true."""
+    if name not in FLAGS and name not in OPT_IN_FLAGS:
         raise ValueError(f"unknown capability flag: {name}")
     features = load_config(root).get("features")
-    if isinstance(features, dict) and features.get(name) is False:
-        return False
-    return True
+    value = features.get(name) if isinstance(features, dict) else None
+    if name in OPT_IN_FLAGS:
+        return value is True
+    return value is not False
+
+
+def policy(name: str, root: Path) -> Any:
+    """``policies.<name>`` from the project config, or its default when missing or of the wrong type."""
+    default = DEFAULT_POLICIES[name]
+    policies = load_config(root).get("policies")
+    value = policies.get(name) if isinstance(policies, dict) else None
+    if isinstance(default, int) and not isinstance(default, bool):
+        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else default
+    return value if isinstance(value, str) else default
+
+
+def hook_allowed(hook_id: str, root: Path) -> bool:
+    """Whether the selected hook profile lets ``hook_id`` run. An unknown profile counts as "full"
+    (the behaviour before profiles), so a broken config never silently disables anything."""
+    if hook_id not in HOOK_IDS:
+        raise ValueError(f"unknown hook id: {hook_id}")
+    return hook_id in HOOK_PROFILES.get(policy("hookProfile", root), HOOK_PROFILES["full"])
+
+
+def disabled_message(flag: str) -> str:
+    return (f"kilamu: {flag} is off. Enable it with features.{flag} = true in the project config "
+            f"(kilamu config set features.{flag} true).")
+
+
+def write_json_atomic(path: Path, data: Any) -> None:
+    """Write JSON through a temp file and rename, so readers never see half a file."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def utc_now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _user_config_dir() -> Path:

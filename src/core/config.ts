@@ -81,8 +81,29 @@ export interface KilamuConfig {
     checks_hook: boolean;
     triage: boolean;
     compact_output: boolean;
+    /** Opt-in capabilities adopted from oh-my-claudecode and ecc (docs/adoption/ADOPTION.md). Default false. */
+    evidence_gate: boolean;
+    fresh_review: boolean;
+    install_manifest: boolean;
+    config_scan: boolean;
+    preflight: boolean;
+    session_save: boolean;
+    loop_lock: boolean;
+  };
+  /** Settings of the adopted capabilities. The defaults keep the behaviour from before they existed. */
+  policies: {
+    /** Which Kilamu hooks may run after `kilamu init`: none, minimal (guard), core (safety and execution lifecycle), full (all). */
+    hookProfile: (typeof HOOK_PROFILES)[number];
+    /** Pre-flight scan of planned Bash commands: advisory (context only) or ask (ask the user on a high finding). */
+    preflightMode: 'advisory' | 'ask';
+    /** Lowest severity that makes `kilamu-scan` exit non-zero. */
+    scanFailOn: 'high' | 'medium' | 'low' | 'never';
+    /** Evidence gate: most recorded runs per acceptance criterion. */
+    evidenceMaxRuns: number;
   };
 }
+
+export const HOOK_PROFILES = ['none', 'minimal', 'core', 'full'] as const;
 
 export const VERBOSITY_LEVELS = ['quiet', 'normal', 'verbose', 'debug'] as const;
 
@@ -185,6 +206,19 @@ export const DEFAULT_CONFIG: KilamuConfig = {
     checks_hook: true,
     triage: true,
     compact_output: true,
+    evidence_gate: false,
+    fresh_review: false,
+    install_manifest: false,
+    config_scan: false,
+    preflight: false,
+    session_save: false,
+    loop_lock: false,
+  },
+  policies: {
+    hookProfile: 'full',
+    preflightMode: 'advisory',
+    scanFailOn: 'high',
+    evidenceMaxRuns: 5,
   },
   hud: {
     preset: 'focused',
@@ -262,6 +296,7 @@ function validate(c: KilamuConfig): KilamuConfig {
   }
   validateHud(c.hud);
   validateTerminal(c.terminal);
+  validatePolicies(c.policies);
   if (!(c.memory.promotionConfidence >= 0 && c.memory.promotionConfidence <= 1)) throw new KilamuError('CONFIG_INVALID', 'memory.promotionConfidence must be within 0..1');
   for (const [k, v] of Object.entries(c.models)) {
     if (!['haiku', 'sonnet', 'opus', 'fable', 'inherit'].includes(v)) throw new KilamuError('CONFIG_INVALID', `models.${k} invalid: ${v}`);
@@ -275,6 +310,13 @@ function validateHud(h: HudConfig): void {
   for (const [k, v] of [['hud.gitTtlSec', h.gitTtlSec], ['hud.refreshIntervalSec', h.refreshIntervalSec]] as const) {
     if (!Number.isInteger(v) || v < 0 || v > 3_600) throw new KilamuError('CONFIG_INVALID', `${k} must be an integer 0..3600`);
   }
+}
+
+function validatePolicies(p: KilamuConfig['policies']): void {
+  if (!(HOOK_PROFILES as readonly string[]).includes(p.hookProfile)) throw new KilamuError('CONFIG_INVALID', `policies.hookProfile must be one of ${HOOK_PROFILES.join(', ')}`);
+  if (!['advisory', 'ask'].includes(p.preflightMode)) throw new KilamuError('CONFIG_INVALID', 'policies.preflightMode must be "advisory" or "ask"');
+  if (!['high', 'medium', 'low', 'never'].includes(p.scanFailOn)) throw new KilamuError('CONFIG_INVALID', 'policies.scanFailOn must be one of high, medium, low, never');
+  if (!Number.isInteger(p.evidenceMaxRuns) || p.evidenceMaxRuns < 1 || p.evidenceMaxRuns > 50) throw new KilamuError('CONFIG_INVALID', 'policies.evidenceMaxRuns must be an integer 1..50');
 }
 
 function validateTerminal(t: TerminalConfig): void {

@@ -73,3 +73,49 @@ class StateAndLogTests(TempRepoCase):
     def test_estimate_tokens(self) -> None:
         self.assertEqual(kc.estimate_tokens(""), 0)
         self.assertEqual(kc.estimate_tokens("abcde"), 2)
+
+
+class OptInFlagTests(TempRepoCase):
+    """The adopted capabilities are off without config and turn on only with an explicit true."""
+
+    def write_config(self, data: dict) -> None:
+        import json
+        d = self.repo / ".kilamu"
+        d.mkdir(exist_ok=True)
+        (d / "config.json").write_text(json.dumps({"version": 1, **data}), encoding="utf-8")
+
+    def test_opt_in_flags_default_false(self) -> None:
+        for f in kc.OPT_IN_FLAGS:
+            self.assertFalse(kc.flag_enabled(f, self.repo), f)
+
+    def test_opt_in_flag_needs_a_real_true(self) -> None:
+        for value in ("true", 1, None, "yes"):
+            self.set_features(preflight=value)  # type: ignore[arg-type]
+            self.assertFalse(kc.flag_enabled("preflight", self.repo), value)
+        self.set_features(preflight=True)
+        self.assertTrue(kc.flag_enabled("preflight", self.repo))
+        self.assertFalse(kc.flag_enabled("loop_lock", self.repo))
+
+    def test_policies_default_and_ignore_wrong_types(self) -> None:
+        self.assertEqual(kc.policy("hookProfile", self.repo), "full")
+        self.write_config({"policies": {"hookProfile": "core", "evidenceMaxRuns": "9"}})
+        self.assertEqual(kc.policy("hookProfile", self.repo), "core")
+        self.assertEqual(kc.policy("evidenceMaxRuns", self.repo), 5)
+
+    def test_hook_profiles(self) -> None:
+        expected = {
+            "none": set(),
+            "minimal": {"guard"},
+            "core": {"guard", "preflight", "session-start", "pre-compact", "task-completed", "session-end"},
+            "full": set(kc.HOOK_IDS),
+        }
+        for profile, allowed in expected.items():
+            self.write_config({"policies": {"hookProfile": profile}})
+            got = {h for h in kc.HOOK_IDS if kc.hook_allowed(h, self.repo)}
+            self.assertEqual(got, allowed, profile)
+
+    def test_unknown_profile_keeps_previous_behaviour(self) -> None:
+        self.write_config({"policies": {"hookProfile": "strict"}})
+        self.assertTrue(all(kc.hook_allowed(h, self.repo) for h in kc.HOOK_IDS))
+        with self.assertRaises(ValueError):
+            kc.hook_allowed("nope", self.repo)
