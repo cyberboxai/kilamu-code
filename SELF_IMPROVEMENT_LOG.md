@@ -101,3 +101,10 @@
   - Final suite: tsc clean, vitest 997 passed, 2 skipped, 0 failed, practices 30 of 30, plugin validation passes.
 - **Decision.** Not promotable under eval-v1. O10 cannot see the saving, and O1 and O3 need model runs. C5 waits for the model-backed cycle, where the question is whether plain Claude Code plus C5 costs less than the incumbent with no loss in task success.
 - **Risk to weigh.** Users who relied on Claude starting a Kilamu skill from plain language lose that. The A/B data says it never happened unprompted, but that was one benchmark.
+
+## After cycle 3: is a further latency cycle possible at zero cost? (2026-12-07, no candidate built)
+
+- **Question.** With the founder's "continue", I checked the last lever that needs neither spend nor approval: guard latency (O9).
+- **Measurement.** Quick, not paired: 15 runs each, load about 2, C4 tree, Bash payload in a project without Kilamu state. Bare `node -e ''` 171 ms, the guard's JS copy run directly 220 ms, the full `guard.sh` hook 263 ms.
+- **Finding.** O9 needs at least 30% less (about 181 ms against C3's 259 ms) or 200 ms less. Node's own start-up is about 171 ms on this machine, so no change that still starts Node per call can meet the threshold. The remaining overhead (about 50 ms of module loading, about 40 ms in the shell wrapper) is worth at most about 35%, and only if all of it went. Not starting Node per call means a resident daemon, which Safety Rail 4 forbids, or a non-Node guard, a design change for the founder.
+- **Decision.** No cycle 4. The stop condition stands: every lever left needs spend, an evaluator change or a design decision from the founder. The shell wrapper's roughly 40 ms is noted as a possible small refinement (like C4, below the threshold), not built.
