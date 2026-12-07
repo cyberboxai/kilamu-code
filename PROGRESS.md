@@ -1,5 +1,20 @@
 # Kilamu Code — Progress Report (0.1.0)
 
+## OMC and ECC principles (in progress, branch `feat/omc-ecc-principles`)
+
+Resume from this section alone. Mission: adopt principles from oh-my-claudecode and ecc (MIT) into Kilamu by
+re-implementation, zero cost (no model calls; network only in Phase 0), every new hook, scanner and gate off
+until enabled in `.kilamu/config.json`, one commit per principle with its tests, Python 3.11 stdlib.
+Worktree: `.worktrees/omc-ecc`, based on `f46b095` (the capability flags and shared Python helper of
+`feat/context-feedback-capabilities`, which this work extends). Docs: `docs/adoption/` (REFERENCES,
+PRACTICES_STATUS for the 14 principles, ADOPTION, FINAL_REPORT) and root `THIRD_PARTY_NOTICES.md`.
+
+- Phase 0 done: OMC `a1ae209c` and ECC `4adeee67` cloned to `/tmp/kilamu-refs/`, both MIT; README counts checked (`docs/adoption/REFERENCES.md`); status audit (`docs/adoption/PRACTICES_STATUS.md`).
+- Phase 1 done: `docs/adoption/ADOPTION.md`, 8 build items.
+- Baseline: running.
+- Next: item 1 evidence gate.
+- Blocked: nothing.
+
 ## Context and feedback capabilities (in progress, branch `feat/context-feedback-capabilities`)
 
 Resume from this section alone. Mission: four capabilities (repo map, post edit checks hook, triage plus plan validator, compact output runner), each switchable through `features.<flag>` in `.kilamu/config.json`, each proven by zero cost tests (stdlib `unittest` in `tests/python/`, `npm run test:py`, also run by `scripts/check_all.sh`). No subagents, Python 3.11+ stdlib only, one commit per capability.
