@@ -15,7 +15,8 @@ PRACTICES_STATUS for the 14 principles, ADOPTION, FINAL_REPORT) and root `THIRD_
 - Item 1 (with 2) done: `scripts/evidence_gate.py`, `bin/kilamu-evidence`, 11 tests, mutation check 8/8 caught.
 - Item 7 done: `scripts/review_bundle.py`, `bin/kilamu-review`, 14 tests; mutation check first left 1 of 10 alive (a missing criterion was only caught through the APPROVE rule), test strengthened, now 10/10.
 - Item 8 done: `hooks/profile.sh`, `hookProfileAllows` in `src/cli/hook-gate.ts`, guard rule `hook-profile-change` (ask), 5 tests, 8/8 mutations caught, hook and guard vitest suites 157 passed.
-- Next: item 9 and 14 install manifest.
+- Item 9 and 14 done: `scripts/install_manifest.py`, `bin/kilamu-own`, 14 tests, 10/10 mutations caught.
+- Next: item 10 configuration scan.
 - Blocked: nothing.
 
 ## Context and feedback capabilities (in progress, branch `feat/context-feedback-capabilities`)
