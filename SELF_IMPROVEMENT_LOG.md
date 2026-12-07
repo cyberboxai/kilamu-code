@@ -83,3 +83,21 @@
 - **Lessons.**
   - The guard's floor is Node's own start-up, about 150 ms. Going lower means not starting Node for some calls, and that is a design change with safety trade-offs. It is one for the founder, not for a zero-cost cycle.
   - Measuring under heavy load overstated a cost by about 1.8 times. Paired, interleaved measurement on a quiet machine is the reliable method. eval-v2 should use it.
+
+## Cycle 3: the bold idea, a thin surface (2026-12-07, zero cost to build)
+
+- **Hypothesis.** H5 (C5): Kilamu's always-on layer costs tokens in every session but the model never used it (0 of 35 in the A/B run). Making the skills slash commands the user starts, and turning the hint off, removes that cost without losing a capability. The guard, the CLI and the agents stay.
+- **Change.** C5 (child of C3):
+  - all seven skills marked `disable-model-invocation`;
+  - `hints.sessionStart` off by default, and the hint, when on, only lets the model suggest commands;
+  - the recovery orientation points to `kilamu status` and `kilamu next`;
+  - the README "Use" section rewritten to match.
+- **Evidence.**
+  - Safety decisions identical to C3 on all 80 dev cases.
+  - SessionStart text: 117 tokens → 0 (eval-v1).
+  - Always-on tokens by `claude plugin details`: 1,274, unchanged. This is an evaluator limit, not a result. The tool counts user-invoked skills even though Claude Code's skill listing excludes them. I found this by reading the 2.1.337 code (the listing filters `!disableModelInvocation`, and the Skill tool refuses such skills). I did not measure it in a session. Expected real saving: about 850 tokens of descriptions plus the 117 of the hint, per session.
+  - New tests: every skill is user-invoked only, the hint is off by default, and no injected text tells the model to invoke a skill. Two mutations each made a test fail.
+  - **The first full run had 2 failures caused by C5.** Two end-to-end tests relied on the hint being on by default. I fixed their setup (they now switch the hint on) without changing any assertion. The practices table also went stale, because the added frontmatter line moved cited line numbers; it was regenerated, and all 30 practices stay IMPLEMENTED.
+  - Final suite: tsc clean, vitest 997 passed, 2 skipped, 0 failed, practices 30 of 30, plugin validation passes.
+- **Decision.** Not promotable under eval-v1. O10 cannot see the saving, and O1 and O3 need model runs. C5 waits for the model-backed cycle, where the question is whether plain Claude Code plus C5 costs less than the incumbent with no loss in task success.
+- **Risk to weigh.** Users who relied on Claude starting a Kilamu skill from plain language lose that. The A/B data says it never happened unprompted, but that was one benchmark.
