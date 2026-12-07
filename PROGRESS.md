@@ -9,7 +9,8 @@ until the project config enables it, never touch `src/safety/guard*.ts` or `hook
 
 - Done: Phase 0 (references, counts, licence scan, Kilamu status in `docs/adoption/PRACTICES_STATUS.md`), Phase 1 (`ADOPTION.md`).
 - Done: A1 hook profiles (9 tests, 4 of 4 mutations killed; full suite 937 passed, 2 skipped).
-- Next: A2 config protection, A3 no-verify, A4 loop lock, A5 notice audit, then Phase 3 and 4. Code for A2 to A5 is written but uncommitted in the worktree.
+- Done: A2 config protection (7 tests including the real hook process; 5 of 5 valid mutations killed after two test fixes: a fail-closed EACCES case and a case variant only the lowercase lookup covers).
+- Next: A3 no-verify, A4 loop lock, A5 notice audit, then Phase 3 and 4. Code for A2 to A5 is written but uncommitted in the worktree.
 - Blocked: nothing.
 - Baseline (2026-12-07, main `0115795`): `tsc` clean; `check_practices.py --check` IMPLEMENTED 30; `claude plugin validate .` passes with 1 warning; vitest 926 passed, 2 failed, 2 skipped (59 files). Failure 1, `tests/practices/failure.test.ts` P20 "a retry that submits byte identical owned files", timed out at 32.5 s against a 30 s limit under load: the pre-existing load flake noted below. Failure 2, `KILAMU_HOOK_IDS matches the handlers in hooks/hooks.json`, was caused by this work's `hooks/hooks.json` edit landing while the baseline ran; A1 fixes it by registering the new hook id.
 - Note: the live Kilamu guard in the authoring session denies shell commands whose text mentions the Kilamu data dir (kilamu-state-tamper false positive, already recorded by the self-improvement programme); file edits were made with the editor instead. Not loosened.
