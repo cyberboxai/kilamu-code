@@ -33,6 +33,7 @@ Context      compress --source "<cmd>" (stdin) · artifact put|show|list|rm
 Memory       memory add|list|search|show|validate|invalidate|promote|check|export
 HUD          hud show|watch|log|preset|verbosity|diagnostics|reset|setup|uninstall (dashboard, activity log, settings)
 Telemetry    telemetry [show|sessions|reset|prune] [--session id] (local session counters behind the HUD)
+Loop         loop acquire|heartbeat|release|status --owner <id> (one orchestrator loop per worktree; opt-in: adopted.loopLock)
 Other        checks · tools [--class c] · usage · export <dir> · import <memory.json> · cleanup [--dry-run] · version`;
 
 type Handler = (app: App, argv: string[]) => CommandResult | Promise<CommandResult>;
@@ -193,6 +194,7 @@ export async function main(argv: string[]): Promise<number> {
     if (cmd === 'config') return emit((await import('./cli/config-command.ts')).cmdConfig(findProjectRoot(), rest), json);
     if (cmd === 'hud') return emit(await (await import('./cli/hud-command.ts')).cmdHud(findProjectRoot(), rest), json);
     if (cmd === 'telemetry') return emit((await import('./cli/telemetry-command.ts')).cmdTelemetry(findProjectRoot(), rest), json);
+    if (cmd === 'loop') return emit((await import('./cli/loop-command.ts')).cmdLoop(findProjectRoot(), rest), json);
     const load = Object.hasOwn(WITH_APP, cmd) ? WITH_APP[cmd] : undefined;
     if (!load) {
       process.stderr.write(`kilamu: unknown command "${cmd}"\n\n${HELP}\n`);

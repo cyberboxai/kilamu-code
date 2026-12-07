@@ -10,6 +10,7 @@ missing. Selection and review notes: `ADOPTION.md`. Sources: `REFERENCES.md`.
 | Kilamu file | Source repository | Source path | Source commit | Kind | What changed |
 |---|---|---|---|---|---|
 | `src/adopted/flags.ts` | ecc | `scripts/lib/hook-flags.js` | `4adeee6732a12d1540f49a4d50a38ce8c97f9a53` | adapted | TypeScript; reads `adopted.*` from the Kilamu project config; `KILAMU_*` env names; env may only narrow; off by default; managed-config reader and diagnostic printer dropped |
+| `src/adopted/loop-lock.ts` | oh-my-claudecode | `src/tools/python-repl/session-lock.ts` | `a1ae209c28689111e35f71886a04f4ebf61d3188` | adapted | synchronous; one lock per worktree; liveness by `process.kill(pid, 0)` and `/proc/<pid>/stat` (the `ps` and `powershell` subprocesses dropped); owner token, re-entrant acquire, heartbeat TTL, owner-checked release; stale locks broken by atomic rename with a check; no queue or timeout loop |
 | `src/adopted/config-protection.ts` | ecc | `scripts/hooks/config-protection.js` | `4adeee6732a12d1540f49a4d50a38ce8c97f9a53` | adapted | TypeScript; a Kilamu adopted check returning ask (deny under strict) instead of exit 2; relative paths resolve against the project root; stdin reader, truncation handling and recovery hints replaced by the fail-open Kilamu hook entry; also reads `notebook_path` |
 
 ## ecc
