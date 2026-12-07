@@ -33,21 +33,23 @@ describe('SessionStart engagement hint', { timeout: 120_000 }, () => {
     expect(r.out).toBe('');
   });
 
-  it('names the skills (and when not to use them) in an initialised project with no active execution', () => {
+  it('when switched on, names the slash commands the model may suggest (and when not to)', () => {
     expect(k(['init']).code).toBe(0);
+    expect(k(['config', 'set', 'hints.sessionStart', 'true']).code).toBe(0);
     for (const source of ['startup', 'resume', 'clear', 'compact']) {
       const r = sessionStart('s1', source);
       expect(r.code).toBe(0);
       expect(context(r.out)).toBe(ENGAGEMENT_HINT);
     }
-    expect(ENGAGEMENT_HINT).toMatch(/kilamu-code:orchestrate/);
-    expect(ENGAGEMENT_HINT).toMatch(/Skip Kilamu for small single-file edits/);
-    expect(ENGAGEMENT_HINT.length).toBeLessThan(600); // stays a cheap, always-on hint
+    expect(ENGAGEMENT_HINT).toMatch(/\/kilamu-code:orchestrate/);
+    expect(ENGAGEMENT_HINT).toMatch(/Do not suggest Kilamu for small single-file edits/);
+    // The skills are user-invoked only, so the hint must not tell the model to invoke one itself.
+    expect(ENGAGEMENT_HINT).not.toMatch(/\binvoke\b|\buse `kilamu-code:/);
+    expect(ENGAGEMENT_HINT.length).toBeLessThan(600); // stays a cheap hint
   });
 
-  it('can be switched off with hints.sessionStart=false', () => {
+  it('is off by default: the model gets nothing, the user still sees the banner', () => {
     expect(k(['init']).code).toBe(0);
-    expect(k(['config', 'set', 'hints.sessionStart', 'false']).code).toBe(0);
     const r = sessionStart('s2');
     expect(r.code).toBe(0);
     const out = JSON.parse(r.out) as { hookSpecificOutput?: unknown; systemMessage?: string };

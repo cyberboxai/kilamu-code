@@ -53,8 +53,9 @@ export interface KilamuConfig {
   };
   hints: {
     /**
-     * At session start with no ACTIVE execution, tell the model when to use Kilamu's skills
-     * (about 120 tokens, ESTIMATED as chars/4). Without it the model never chose a Kilamu skill in the A/B benchmark.
+     * At session start with no ACTIVE execution, tell the model which Kilamu commands the user can start
+     * (about 100 tokens, ESTIMATED as chars/4). Off by default: Kilamu's skills are slash commands the user starts,
+     * so the model needs no standing instructions about them.
      */
     sessionStart: boolean;
   };
@@ -164,7 +165,7 @@ export const DEFAULT_CONFIG: KilamuConfig = {
     promotionConfidence: 0.8,
   },
   hints: {
-    sessionStart: true,
+    sessionStart: false,
   },
   telemetry: {
     enabled: true,

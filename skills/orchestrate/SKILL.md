@@ -3,6 +3,7 @@ name: orchestrate
 description: Plan, execute and verify a multi-step engineering objective with Kilamu Code — features spanning several files or layers, refactors, migrations, system builds ("build this feature", "implement X with tests", "refactor Y"). Chooses single-agent, subagent or agent-team execution, tracks durable task state, and only reports work as done when `kilamu verify` proves it. Not for one-line fixes or questions.
 when_to_use: The user asks for engineering work with two or more distinct deliverables, cross-module changes, or explicitly wants tracked, verified progress.
 argument-hint: "<objective in natural language>"
+disable-model-invocation: true
 ---
 # Kilamu Code — Orchestrate
 

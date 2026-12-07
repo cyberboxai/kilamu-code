@@ -1,6 +1,7 @@
 ---
 name: hud
 description: Show or configure the Kilamu HUD and terminal activity — session dashboard (model, effort, context, usage limits, tools, skills, MCP, agents, subagents, teams, hooks, tasks), activity log, presets and verbosity. Use for "show the Kilamu dashboard", "show active agents", "show token/cache stats", "show MCP and tool usage", "switch HUD to focused/full/minimal", "enable verbose terminal logging", "set up the statusline", "HUD diagnostics", "what has Kilamu done this session".
+disable-model-invocation: true
 ---
 # Kilamu Code — HUD & terminal activity
 

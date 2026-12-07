@@ -45,15 +45,15 @@ function exportSessionEnv(sid: string): void {
 }
 
 /**
- * Injected at session start when no execution is ACTIVE (config `hints.sessionStart`).
- * In the 70-trial A/B benchmark the model never invoked a Kilamu skill on its own (0/35),
- * so the always-on layer was pure overhead; this names the skills and when NOT to use them.
+ * Injected at session start when no execution is ACTIVE, only if `hints.sessionStart` is on (off by default).
+ * In the 70-trial A/B benchmark the model never invoked a Kilamu skill on its own (0/35), so Kilamu's skills are
+ * now slash commands the user starts (`disable-model-invocation`). The model cannot invoke them, so this hint only
+ * tells it which commands it may suggest to the user.
  */
 export const ENGAGEMENT_HINT =
-  '[Kilamu Code] Kilamu is set up in this project. Before starting work with two or more distinct deliverables, ' +
-  'cross-module changes or a migration, invoke the `kilamu-code:orchestrate` skill: it plans tasks, picks single/subagent/team ' +
-  'execution and only reports work done after `kilamu verify`. For a failing test or error, use `kilamu-code:investigate`; ' +
-  'for "what is affected if X changes", use `kilamu-code:understand-codebase`. Skip Kilamu for small single-file edits.';
+  '[Kilamu Code] Kilamu is set up in this project. For work with two or more distinct deliverables, cross-module ' +
+  'changes or a migration, you may suggest that the user type /kilamu-code:orchestrate (tracked plan, only done after ' +
+  '`kilamu verify`). For an error, /kilamu-code:investigate. Do not suggest Kilamu for small single-file edits.';
 
 /**
  * SessionStart output: `additionalContext` for the model (the hint or the execution orientation) and

@@ -117,3 +117,23 @@ describe('P25: cost per task and per resolved task in every run summary', () => 
     expect(renderCostReport(r)).toMatch(/Cost per task: UNAVAILABLE/);
   });
 });
+
+describe('Thin surface: Kilamu skills are slash commands the user starts', () => {
+  // In the 70-trial A/B benchmark the model never chose a Kilamu skill on its own (0/35), while every skill
+  // description cost context in every session. User-invoked skills keep their full behaviour behind /kilamu-code:<name>.
+  it('every skill is user-invoked only, so its description is not loaded into every session', () => {
+    const skills = skillFiles();
+    expect(skills.length).toBeGreaterThan(0);
+    for (const s of skills) expect(s.frontmatter['disable-model-invocation'], s.path).toBe('true');
+  });
+  it('the SessionStart hint is off by default', () => {
+    expect(DEFAULT_CONFIG.hints.sessionStart).toBe(false);
+  });
+  it('no text injected for the model tells it to invoke a skill it is not allowed to invoke', () => {
+    const injected = ['src/cli/hooks.ts', 'src/execution/recovery.ts'].map((f) => readFileSync(join(ROOT, f), 'utf8')).join('\n');
+    for (const s of skillFiles()) {
+      const name = s.frontmatter.name!;
+      expect(injected, name).not.toMatch(new RegExp(`(use|invoke) the \`?kilamu-code:${name}\`? skill`));
+    }
+  });
+});
