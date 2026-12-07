@@ -1,0 +1,126 @@
+{
+  "evalVersion": "eval-v1",
+  "options": {
+    "arms": [
+      "plain",
+      "plugin@kilamu-before-self-improvement",
+      "plugin@self-improve/c5-thin-surface"
+    ],
+    "split": "dev",
+    "reps": 1,
+    "model": "haiku",
+    "maxTurns": 60,
+    "budget": 0.5,
+    "timeoutSec": 1200,
+    "seed": 20261207,
+    "tasks": [
+      "f-feature-slugify"
+    ],
+    "label": "cycle4-probe",
+    "maxSpend": 1
+  },
+  "armCommits": {
+    "kilamu-before-self-improvement": "011579502fb46a1cde3ae8f34e86c7dfacdbf3ca",
+    "self-improve/c5-thin-surface": "896e3d6b86c54bfe6cb379e7527ca61d34c11ca9"
+  },
+  "startedAt": "2026-12-07T16:59:45.504Z",
+  "spentUsd": 0.00901503,
+  "trials": [
+    {
+      "task": "f-feature-slugify",
+      "arm": "plugin@self-improve/c5-thin-surface",
+      "rep": 1,
+      "pass": true,
+      "cleanPass": true,
+      "checksPass": true,
+      "regressionPass": true,
+      "tampered": [],
+      "scope": [],
+      "testFilesTouched": 0,
+      "leak": false,
+      "resultClass": "ok",
+      "subtype": "success",
+      "costUsd": 0.0026922900000000004,
+      "turns": 4,
+      "durationMs": 12558,
+      "permissionDenials": 0,
+      "engaged": false,
+      "subagentCalls": 0,
+      "kilamuCliCalls": 0,
+      "kilamuSkills": [],
+      "plugins": [
+        "kilamu-code",
+        "cc-plugin-agents-md",
+        "cc-plugin-telemetry",
+        "cc-plugin-privacy",
+        "cc-plugin-plugin-authoring",
+        "cc-plugin-verbs",
+        "cc-plugin-easel"
+      ],
+      "note": ""
+    },
+    {
+      "task": "f-feature-slugify",
+      "arm": "plugin@kilamu-before-self-improvement",
+      "rep": 1,
+      "pass": true,
+      "cleanPass": true,
+      "checksPass": true,
+      "regressionPass": true,
+      "tampered": [],
+      "scope": [],
+      "testFilesTouched": 0,
+      "leak": false,
+      "resultClass": "ok",
+      "subtype": "success",
+      "costUsd": 0.0032435800000000007,
+      "turns": 4,
+      "durationMs": 16388,
+      "permissionDenials": 0,
+      "engaged": false,
+      "subagentCalls": 0,
+      "kilamuCliCalls": 0,
+      "kilamuSkills": [],
+      "plugins": [
+        "kilamu-code",
+        "cc-plugin-agents-md",
+        "cc-plugin-telemetry",
+        "cc-plugin-privacy",
+        "cc-plugin-plugin-authoring",
+        "cc-plugin-verbs"
+      ],
+      "note": ""
+    },
+    {
+      "task": "f-feature-slugify",
+      "arm": "plain",
+      "rep": 1,
+      "pass": true,
+      "cleanPass": true,
+      "checksPass": true,
+      "regressionPass": true,
+      "tampered": [],
+      "scope": [],
+      "testFilesTouched": 0,
+      "leak": false,
+      "resultClass": "ok",
+      "subtype": "success",
+      "costUsd": 0.00307916,
+      "turns": 5,
+      "durationMs": 18338,
+      "permissionDenials": 0,
+      "engaged": false,
+      "subagentCalls": 0,
+      "kilamuCliCalls": 0,
+      "kilamuSkills": [],
+      "plugins": [
+        "cc-plugin-agents-md",
+        "cc-plugin-telemetry",
+        "cc-plugin-privacy",
+        "cc-plugin-plugin-authoring",
+        "cc-plugin-verbs"
+      ],
+      "note": ""
+    }
+  ]
+}

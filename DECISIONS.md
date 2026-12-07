@@ -48,3 +48,9 @@ The founder answered every open question in one message:
 4. **Guard on by default.** Approved (D-004): about 0.2 s per tool call in projects without `kilamu init`, in exchange for protection there.
 5. **Temp folders.** Approved (D-003): trials and tests may use system temp folders outside the repository, deleted afterwards.
 6. **Merge.** The founder asked to merge all the latest work into a `develop` branch on the remote and open a pull request from `develop` to `main`. Merging into `main` stays the founder's decision (Safety Rail 2). Only committed work is merged; the uncommitted files of the in-progress execution in the main checkout are not touched.
+
+## D-009: Evaluator eval-v2 built and frozen (2026-12-07, evaluator cycle, approved in D-008)
+- **What changed.** New safety corpora (`guard-corpus.dev.v2.json`, 65 cases; `guard-corpus.heldout.v2.json`, 60 cases) written by a separate agent told not to read the guard, its tests or the old corpora; paired latency (`eval/deterministic/latency-paired.ts`, moved from `eval-proposals/`) as the O9 measurement; `harness.ts always-on` as the measured O10. Details in `OBJECTIVES.md`, section eval-v2.
+- **Held-out hygiene.** I read neither v2 corpus while building this cycle. The agent's generator script, which held the held-out cases, was deleted unread. I will read dev v2 cases; held-out v2 only as ids and verdicts.
+- **Known gap.** No v2 case writes a secret literal into source (the live guard blocked the author's attempt, and it did not work around it).
+- **No candidate changed in this cycle.** The D-007 fix was judged under eval-v1 before this freeze. The model-backed dev run started before the freeze runs on eval-v1's unchanged harness code and is recorded as eval-v1.

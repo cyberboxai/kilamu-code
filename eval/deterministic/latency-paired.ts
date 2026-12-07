@@ -1,5 +1,5 @@
 /**
- * PROPOSED for eval-v2 (needs the founder's approval); SUPPLEMENTARY, not part of the frozen eval-v1 and not a promotion gate. Paired hook latency across generations.
+ * Part of eval-v2 (approved by the founder, D-008): the O9 latency measurement. Paired hook latency across generations.
  *
  * eval-v1 measures each generation's hook latency in its own run, in an initialised project only. Under a
  * changing machine load that confounds the comparison, and it misses the fresh-install case (where the
@@ -7,7 +7,7 @@
  * synchronous PreToolUse hooks for the same probe in rotation (round i runs A, B, C, then B, C, A, ...), so
  * load hits all generations alike, in a fresh and in an initialised project.
  *
- *   node eval-proposals/latency-paired.ts --plugin g0=<root> --plugin c3=<root> [--rounds 21] [--out f.json]
+ *   node eval/deterministic/latency-paired.ts --plugin g0=<root> --plugin c3=<root> [--rounds 21] [--out f.json]
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
