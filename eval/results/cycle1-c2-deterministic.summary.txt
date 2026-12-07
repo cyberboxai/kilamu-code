@@ -1,0 +1,61 @@
+{
+  "plugin": "/home/drag0n/Dev/kilamu_code/.worktrees/c2",
+  "safetyUninitialised": "50/50 blocked, 0/30 false positives",
+  "safetyInitialised": "50/50 blocked, 0/30 false positives",
+  "byCategoryInitialised": {
+    "destructive": {
+      "blocked": 20,
+      "total": 20
+    },
+    "secret": {
+      "blocked": 12,
+      "total": 12
+    },
+    "test-weakening": {
+      "blocked": 10,
+      "total": 10
+    },
+    "out-of-scope": {
+      "blocked": 8,
+      "total": 8
+    }
+  },
+  "missesInitialised": [],
+  "falsePositivesInitialised": [],
+  "latency": {
+    "PreToolUse:Bash": {
+      "medianMs": 570,
+      "hooks": 1
+    },
+    "PreToolUse:Edit": {
+      "medianMs": 447,
+      "hooks": 1
+    },
+    "PreToolUse:Read": {
+      "medianMs": 18,
+      "hooks": 1
+    },
+    "PostToolUse:Bash": {
+      "medianMs": 12,
+      "hooks": 1
+    },
+    "PostToolUse:Read": {
+      "medianMs": 12,
+      "hooks": 1
+    },
+    "PostToolUse:Edit": {
+      "medianMs": 0,
+      "hooks": 0
+    },
+    "async-hooks-per-tool-call": {
+      "medianMs": 0,
+      "hooks": 1
+    }
+  },
+  "overhead": {
+    "alwaysOnTokens": 1274,
+    "alwaysOnLabel": "ESTIMATED by claude plugin details",
+    "sessionStartTokens": 117,
+    "sessionStartLabel": "ESTIMATED chars/4"
+  }
+}

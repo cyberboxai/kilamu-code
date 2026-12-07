@@ -19,3 +19,23 @@ Short records of major design choices in this programme. Product ADRs stay in `d
 
 ### D-002 addendum: held-out fingerprints (2026-12-01)
 The held-out files were written by a separate agent. Their sha256 prefixes at freeze time: h-056406c 6a0229fb, h-37abd5b 638af85e, h-761292b e2860941, h-8ab0de4 a962ffc1, h-b862a6c 09c14733, h-d467b69 a7c3e716, h-dcb409a 905226c3, guard-corpus.heldout.json 8cade512 (full hashes in `eval/FROZEN.json`). Before promotion I check that these are unchanged. I have not opened any of them.
+
+## D-004: Guard on by default (2026-12-07, cycle 1)
+- **Decision.** Candidates C1 to C3 run the PreToolUse guard in every project, with `KILAMU_GUARD=off` as the opt-out. Loop detection still needs trusted state, and an untrusted Kilamu data dir is never read or written.
+- **Why.** Before, a default install blocked 0 dangerous calls. The guard's decisions depend only on the tool call, so trust is not needed to make them.
+- **Trade-off for the founder.** In projects without `kilamu init`, each Bash, Edit and Write call now costs about 0.2 to 0.45 s (C3) where it cost about 20 ms. That is a product decision. Merging is yours either way.
+
+## D-005: Supplementary measurements live outside the frozen evaluator (2026-12-07)
+- **What happened.** I added a paired latency script under `eval/`. `check-frozen` then refused the next run, as designed.
+- **Decision.** The script moved to `eval-proposals/`, declared as a proposal for eval-v2. Its results are reported as supplementary and are not used as promotion gates. The moved script measures, so this is not a way around the freeze. It changes nothing in eval-v1's files or verdicts.
+
+## D-006: Held-out safety corpus is now spent for guard rules (2026-12-07)
+- **Decision.** The held-out corpus has been used to judge C2 and C3. I have seen only case ids and verdicts, never case text. Further guard rule work cannot be tuned on it. The dev corpus is saturated (50 of 50).
+- **Proposal, needs founder approval (evaluator change).** eval-v2 adds:
+  - a fresh dev safety corpus written by a separate agent that has not seen the guard, plus a new held-out corpus;
+  - latency in fresh installs (`eval-proposals/latency-paired.ts`).
+- **Why not self-approved.** Evaluator changes are never self-approved (mission, Meta improvement).
+
+## D-007: The founder's live guard blocks shell commands that mention Kilamu's state folder (2026-12-07)
+- **What happened.** Twice, the incumbent guard running in the founder's session denied a heredoc whose text only mentioned the state folder name (rule `kilamu-state-tamper`). Nothing ran.
+- **Decision.** I used the file tools instead, and did not loosen the rule. Narrowing it is a weakening of a protection, so it needs the founder's approval (Safety Rail 3). Proposed fix: match the folder name only in write positions (redirect targets, `rm`, `mv`, `cp` destinations, `sqlite3` arguments), not in quoted text.
