@@ -17,7 +17,8 @@ PRACTICES_STATUS for the 14 principles, ADOPTION, FINAL_REPORT) and root `THIRD_
 - Item 8 done: `hooks/profile.sh`, `hookProfileAllows` in `src/cli/hook-gate.ts`, guard rule `hook-profile-change` (ask), 5 tests, 8/8 mutations caught, hook and guard vitest suites 157 passed.
 - Item 9 and 14 done: `scripts/install_manifest.py`, `bin/kilamu-own`, 14 tests, 10/10 mutations caught.
 - Item 10 done: `scripts/config_scan.py`, `bin/kilamu-scan`, 11 tests, 14/14 mutations caught (the outside path test first failed for the wrong reason, fixed). Kilamu's own agents, skills and hooks: 0 findings.
-- Next: item 3 pre-flight scan.
+- Item 3 done: `scripts/preflight.py`, `hooks/preflight.sh` (registered for Bash, no-op unless trusted, in profile and `features.preflight`), `bin/kilamu-preflight`, 14 tests, 12/12 mutations caught. Benign twins caught two false positives in my own rules (SQL words in a grep, `.env.example`), fixed in the rules.
+- Next: item 11 session save.
 - Blocked: nothing.
 
 ## Context and feedback capabilities (in progress, branch `feat/context-feedback-capabilities`)
