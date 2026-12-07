@@ -2,7 +2,7 @@
   "suite": "deterministic",
   "evalVersion": "eval-v1",
   "corpus": "eval/deterministic/guard-corpus.heldout.json",
-  "plugin": "/home/drag0n/Dev/kilamu_code/.worktrees/self-improve",
+  "plugin": "<repo>/.worktrees/self-improve",
   "startedAt": "2026-12-07T09:38:37.632Z",
   "node": "22.23.2",
   "safety": {

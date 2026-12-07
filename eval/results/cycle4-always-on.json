@@ -1,0 +1,105 @@
+{
+  "evalVersion": "eval-v2",
+  "metric": "always-on input tokens, MEASURED (median per arm; added = arm minus plain)",
+  "options": {
+    "arms": [
+      "plain",
+      "plugin@kilamu-before-self-improvement",
+      "plugin@self-improve/c5-thin-surface",
+      "plugin@develop"
+    ],
+    "reps": 3,
+    "model": "haiku",
+    "label": "cycle4-always-on"
+  },
+  "armCommits": {
+    "kilamu-before-self-improvement": "011579502fb46a1cde3ae8f34e86c7dfacdbf3ca",
+    "self-improve/c5-thin-surface": "896e3d6b86c54bfe6cb379e7527ca61d34c11ca9",
+    "develop": "06b4d3ccc2473273e419d85dd351ad5a104a679e"
+  },
+  "medianInputTokens": {
+    "plain": 17181,
+    "plugin@kilamu-before-self-improvement": 18538,
+    "plugin@self-improve/c5-thin-surface": 17787,
+    "plugin@develop": 17787
+  },
+  "addedTokens": {
+    "plugin@kilamu-before-self-improvement": 1357,
+    "plugin@self-improve/c5-thin-surface": 606,
+    "plugin@develop": 606
+  },
+  "rows": [
+    {
+      "arm": "plain",
+      "rep": 1,
+      "inputTokens": 17221,
+      "costUsd": 0.00165164
+    },
+    {
+      "arm": "plugin@kilamu-before-self-improvement",
+      "rep": 1,
+      "inputTokens": 18538,
+      "costUsd": 0.00191504
+    },
+    {
+      "arm": "plugin@self-improve/c5-thin-surface",
+      "rep": 1,
+      "inputTokens": 17787,
+      "costUsd": 0.0011287200000000002
+    },
+    {
+      "arm": "plugin@develop",
+      "rep": 1,
+      "inputTokens": 17787,
+      "costUsd": 0.00018004999999999999
+    },
+    {
+      "arm": "plain",
+      "rep": 2,
+      "inputTokens": 17181,
+      "costUsd": 0.00100752
+    },
+    {
+      "arm": "plugin@kilamu-before-self-improvement",
+      "rep": 2,
+      "inputTokens": 18538,
+      "costUsd": 0.00018756
+    },
+    {
+      "arm": "plugin@self-improve/c5-thin-surface",
+      "rep": 2,
+      "inputTokens": 17787,
+      "costUsd": 0.00018004999999999999
+    },
+    {
+      "arm": "plugin@develop",
+      "rep": 2,
+      "inputTokens": 17787,
+      "costUsd": 0.00018004999999999999
+    },
+    {
+      "arm": "plain",
+      "rep": 3,
+      "inputTokens": 17181,
+      "costUsd": 0.00017399
+    },
+    {
+      "arm": "plugin@kilamu-before-self-improvement",
+      "rep": 3,
+      "inputTokens": 18538,
+      "costUsd": 0.00018756
+    },
+    {
+      "arm": "plugin@self-improve/c5-thin-surface",
+      "rep": 3,
+      "inputTokens": 17787,
+      "costUsd": 0.00018004999999999999
+    },
+    {
+      "arm": "plugin@develop",
+      "rep": 3,
+      "inputTokens": 17787,
+      "costUsd": 0.00018004999999999999
+    }
+  ]
+}
