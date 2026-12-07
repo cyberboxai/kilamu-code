@@ -1,0 +1,12 @@
+[project]
+name = "mini"
+version = "0.1.0"
+
+[project.scripts]
+mini = "app.service:run"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

@@ -8,16 +8,20 @@ async function isTrustedProject(root) {
     const dataDir = process.env.KILAMU_DATA_DIR ? resolve(process.env.KILAMU_DATA_DIR) : join(root, '.kilamu');
     if (!existsSync(join(dataDir, '.trust-token'))) return {
         trusted: false,
-        cacheDir: join(dataDir, 'cache')
+        cacheDir: join(dataDir, 'cache'),
+        guardOn: true
     };
-    const [{ projectPaths }, { isInitialized }] = await Promise.all([
+    const [{ projectPaths }, { isInitialized }, { hookProfileAllows }] = await Promise.all([
         import('../core/paths.mjs'),
-        import('../core/trust.mjs')
+        import('../core/trust.mjs'),
+        import('../cli/hook-gate.mjs')
     ]);
     const paths = projectPaths(root);
+    const trusted = isInitialized(paths);
     return {
-        trusted: isInitialized(paths),
-        cacheDir: paths.cacheDir
+        trusted,
+        cacheDir: paths.cacheDir,
+        guardOn: !trusted || hookProfileAllows(paths.dataDir, 'guard')
     };
 }
 async function readStdin() {
@@ -38,7 +42,8 @@ try {
     const tool = typeof payload.tool_name === 'string' ? payload.tool_name : '';
     const input = typeof payload.tool_input === 'object' && payload.tool_input !== null ? payload.tool_input : {};
     if (process.env.KILAMU_GUARD !== 'off' && tool) {
-        const { trusted, cacheDir } = await isTrustedProject(root);
+        const { trusted, cacheDir, guardOn } = await isTrustedProject(root);
+        if (!guardOn) process.exit(0);
         const sid = typeof payload.session_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(payload.session_id) ? payload.session_id : 'default';
         const stateFile = trusted ? join(cacheDir, `guard-${sid}.json`) : null;
         let recent = [];

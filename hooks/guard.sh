@@ -3,6 +3,8 @@
 # project, initialised or not: its decisions come from the tool call alone and need no project state.
 # Trusted Kilamu state (`kilamu init`) only adds loop detection. KILAMU_GUARD=off turns it off.
 [ "${KILAMU_GUARD:-on}" = "off" ] && exit 0
+# The hook profile (policies.hookProfile) is honoured in guard-main, and only after Node has verified that the
+# project's Kilamu state is trusted: a config.json that arrived with a clone must not switch the guard off.
 command -v node >/dev/null 2>&1 || exit 0
 payload=$(cat)
 # Read is the most frequent tool: only start Node when the path looks like a secret file.

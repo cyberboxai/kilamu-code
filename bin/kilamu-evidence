@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Kilamu Code evidence gate (scripts/evidence_gate.py). Python 3.11+, standard library only.
+SELF="$0"
+RESOLVED="$(readlink -f "$SELF" 2>/dev/null || true)"
+[ -n "$RESOLVED" ] && SELF="$RESOLVED"
+exec python3 "$(cd "$(dirname "$SELF")/.." && pwd)/scripts/evidence_gate.py" "$@"

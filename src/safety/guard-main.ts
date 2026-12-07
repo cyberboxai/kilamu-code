@@ -19,12 +19,17 @@ const MAX_STDIN = 4 * 1024 * 1024;
  * already means untrusted (core/trust.ts), so this shortcut changes no decision. The data dir rule mirrors
  * projectPaths() in core/paths.ts; a test pins the two together.
  */
-async function isTrustedProject(root: string): Promise<{ trusted: boolean; cacheDir: string }> {
+async function isTrustedProject(root: string): Promise<{ trusted: boolean; cacheDir: string; guardOn: boolean }> {
   const dataDir = process.env.KILAMU_DATA_DIR ? resolve(process.env.KILAMU_DATA_DIR) : join(root, '.kilamu');
-  if (!existsSync(join(dataDir, '.trust-token'))) return { trusted: false, cacheDir: join(dataDir, 'cache') };
-  const [{ projectPaths }, { isInitialized }] = await Promise.all([import('../core/paths.ts'), import('../core/trust.ts')]);
+  if (!existsSync(join(dataDir, '.trust-token'))) return { trusted: false, cacheDir: join(dataDir, 'cache'), guardOn: true };
+  const [{ projectPaths }, { isInitialized }, { hookProfileAllows }] = await Promise.all([
+    import('../core/paths.ts'), import('../core/trust.ts'), import('../cli/hook-gate.ts'),
+  ]);
   const paths = projectPaths(root);
-  return { trusted: isInitialized(paths), cacheDir: paths.cacheDir };
+  const trusted = isInitialized(paths);
+  // The hook profile can switch the guard off (policies.hookProfile = none), but only in a project this user
+  // initialised: an untrusted config.json, for example one committed to a cloned repository, is ignored.
+  return { trusted, cacheDir: paths.cacheDir, guardOn: !trusted || hookProfileAllows(paths.dataDir, 'guard') };
 }
 
 async function readStdin(): Promise<string> {
@@ -46,7 +51,8 @@ try {
   const tool = typeof payload.tool_name === 'string' ? payload.tool_name : '';
   const input = (typeof payload.tool_input === 'object' && payload.tool_input !== null ? payload.tool_input : {}) as Record<string, unknown>;
   if (process.env.KILAMU_GUARD !== 'off' && tool) {
-    const { trusted, cacheDir } = await isTrustedProject(root);
+    const { trusted, cacheDir, guardOn } = await isTrustedProject(root);
+    if (!guardOn) process.exit(0);
     const sid = typeof payload.session_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(payload.session_id) ? payload.session_id : 'default';
     const stateFile = trusted ? join(cacheDir, `guard-${sid}.json`) : null;
     let recent: string[] = [];

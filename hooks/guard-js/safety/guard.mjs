@@ -225,6 +225,9 @@ function evaluateBashAt(command, depth) {
     if (/\.kilamu\/(?!cache(\/|\s|$))/.test(cmd) && /\b(sqlite3|rm|mv|cp|tee|truncate|dd)\b|>|\bsed\s+-i/.test(cmd)) {
         return r('deny', 'kilamu-state-tamper', 'Kilamu state is changed only through the kilamu CLI, never directly');
     }
+    if (/\bkilamu\b[^;&|\n]*\bconfig\s+set\b[^;&|\n]*\b(policies\.hookProfile|policies)\b/.test(cmd)) {
+        return r('ask', 'hook-profile-change', 'changing policies.hookProfile can switch Kilamu hooks off, including this guard');
+    }
     if (/\$\{?[A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)[A-Z0-9_]*\}?/.test(cmd) && /\b(echo|printf|cat|print)\b/.test(cmd)) {
         return r('deny', 'secret-echo', 'printing a secret environment variable exposes it in the transcript');
     }

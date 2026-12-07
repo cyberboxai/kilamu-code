@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Kilamu Code compact runner (scripts/run_compact.sh): `kilamu-run <command...>`.
+SELF="$0"
+RESOLVED="$(readlink -f "$SELF" 2>/dev/null || true)"
+[ -n "$RESOLVED" ] && SELF="$RESOLVED"
+exec "$(cd "$(dirname "$SELF")/.." && pwd)/scripts/run_compact.sh" "$@"

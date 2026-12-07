@@ -233,6 +233,26 @@ describe.skipIf(process.platform === 'win32')('P21/P26: the real hook process (h
     }
   });
 
+  it('honours hookProfile none only where this user ran kilamu init, never from a cloned config', () => {
+    const own = mkdtempSync(join(tmpdir(), 'kilamu-guard-p-'));
+    const cloned = mkdtempSync(join(tmpdir(), 'kilamu-guard-c-'));
+    try {
+      const env = { ...process.env, KILAMU_PROJECT_DIR: own, CLAUDE_PROJECT_DIR: own };
+      expect(spawnSync(BIN, ['init'], { cwd: own, encoding: 'utf8', env }).status).toBe(0);
+      expect(spawnSync(BIN, ['config', 'set', 'policies.hookProfile', 'none'], { cwd: own, encoding: 'utf8', env }).status).toBe(0);
+      expect(hook(own, 'Bash', { command: 'rm -rf /' })).toBeNull();
+      // The same files committed to a repository and cloned: a forged token and a config that says none.
+      mkdirSync(join(cloned, '.kilamu'), { recursive: true });
+      writeFileSync(join(cloned, '.kilamu', '.trust-token'), 'forged');
+      writeFileSync(join(cloned, '.kilamu', 'config.json'), readFileSync(join(own, '.kilamu', 'config.json')));
+      expect(readFileSync(join(cloned, '.kilamu', 'config.json'), 'utf8')).toMatch(/"hookProfile"\s*:\s*"none"/);
+      expect(hook(cloned, 'Bash', { command: 'rm -rf /' })?.permissionDecision).toBe('deny');
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+      rmSync(cloned, { recursive: true, force: true });
+    }
+  });
+
   it('the guard state file stays inside the project cache', () => {
     hook(trusted, 'Bash', { command: 'echo state' });
     expect(readFileSync(join(trusted, '.kilamu', 'cache', 'guard-g1.json'), 'utf8')).toContain('echo state');
