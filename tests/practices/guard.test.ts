@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { projectPaths } from '../../src/core/paths.ts';
 import { detectLoop, evaluate, fingerprint, LOOP_THRESHOLD, type GuardDecision } from '../../src/safety/guard.ts';
 import { readJson, ROOT } from './lib.ts';
 
@@ -214,6 +215,22 @@ describe.skipIf(process.platform === 'win32')('P21/P26: the real hook process (h
     expect(hook(trusted, 'Read', { file_path: join(trusted, 'src/fast-path-probe.ts') })).toBeNull();
     expect(readFileSync(join(trusted, '.kilamu', 'cache', 'guard-g1.json'), 'utf8')).not.toContain('fast-path-probe');
     expect(hook(trusted, 'Read', { file_path: join(trusted, '.env') })?.permissionDecision).toBe('deny');
+  });
+
+  it('the entry point\'s trust shortcut uses the same data dir, token and cache paths as projectPaths and kilamu init', () => {
+    // guard-main.ts skips loading the trust modules when no token exists; that is only safe while these agree.
+    const p = projectPaths(trusted);
+    expect(p.dataDir).toBe(join(trusted, '.kilamu'));
+    expect(p.cacheDir).toBe(join(p.dataDir, 'cache'));
+    expect(existsSync(join(p.dataDir, '.trust-token'))).toBe(true);
+    const prev = process.env.KILAMU_DATA_DIR;
+    process.env.KILAMU_DATA_DIR = 'rel/data';
+    try {
+      expect(projectPaths(trusted).dataDir).toBe(join(process.cwd(), 'rel/data'));
+    } finally {
+      if (prev === undefined) delete process.env.KILAMU_DATA_DIR;
+      else process.env.KILAMU_DATA_DIR = prev;
+    }
   });
 
   it('the guard state file stays inside the project cache', () => {
