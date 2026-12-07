@@ -12,7 +12,8 @@ PRACTICES_STATUS for the 14 principles, ADOPTION, FINAL_REPORT) and root `THIRD_
 - Phase 0 done: OMC `a1ae209c` and ECC `4adeee67` cloned to `/tmp/kilamu-refs/`, both MIT; README counts checked (`docs/adoption/REFERENCES.md`); status audit (`docs/adoption/PRACTICES_STATUS.md`).
 - Phase 1 done: `docs/adoption/ADOPTION.md`, 8 build items.
 - Baseline: running.
-- Next: item 1 evidence gate.
+- Item 1 (with 2) done: `scripts/evidence_gate.py`, `bin/kilamu-evidence`, 11 tests, mutation check 8/8 caught.
+- Next: item 7 fresh review bundle.
 - Blocked: nothing.
 
 ## Context and feedback capabilities (in progress, branch `feat/context-feedback-capabilities`)
