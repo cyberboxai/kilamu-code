@@ -163,6 +163,7 @@ describe('kilamu hud (end to end)', { timeout: 240_000 }, () => {
 
   it('SessionStart keeps the model context when the banner cannot be built', () => {
     expect(k(['init']).status).toBe(0);
+    expect(k(['config', 'set', 'hints.sessionStart', 'true']).status).toBe(0); // off by default
     mkdirSync(join(userConfigFile(), '..'), { recursive: true });
     writeFileSync(userConfigFile(), '{ broken');
     const r = k(['hook', 'session-start'], JSON.stringify({ session_id: 's1', cwd: root, source: 'startup' }));

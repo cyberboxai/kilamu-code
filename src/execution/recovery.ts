@@ -119,7 +119,7 @@ export function orientation(s: ExecutionSummary, recon: ReconcileReport | null):
     lines.push(`Left running (another session may still own them): ${list(recon.heldByOtherSessions.map((h) => h.taskId))}. If no other Claude session is working in this project: kilamu recover --force.`);
   }
   if (recon?.headMoved) lines.push('Git HEAD moved since the plan was created — re-check assumptions before continuing.');
-  lines.push('To continue, use the kilamu-code:resume skill, or run `kilamu status` then `kilamu next`. Task state lives in .kilamu; do not re-plan completed (VERIFIED) work.');
+  lines.push('To continue, run `kilamu status` then `kilamu next` (the user can also type /kilamu-code:resume). Task state lives in .kilamu; do not re-plan completed (VERIFIED) work.');
   return lines.join('\n');
 }
 

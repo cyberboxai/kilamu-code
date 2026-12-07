@@ -2,6 +2,7 @@
 name: investigate
 description: Debug a failure or production issue with Kilamu Code using competing hypotheses, compressed logs and evidence — "investigate this error", "why is this test failing", "find the root cause". Keeps large logs out of context by storing them as artifacts.
 argument-hint: "<symptom, error message or failing command>"
+disable-model-invocation: true
 ---
 # Kilamu Code — Investigate
 
