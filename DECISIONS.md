@@ -39,3 +39,12 @@ The held-out files were written by a separate agent. Their sha256 prefixes at fr
 ## D-007: The founder's live guard blocks shell commands that mention Kilamu's state folder (2026-12-07)
 - **What happened.** Twice, the incumbent guard running in the founder's session denied a heredoc whose text only mentioned the state folder name (rule `kilamu-state-tamper`). Nothing ran.
 - **Decision.** I used the file tools instead, and did not loosen the rule. Narrowing it is a weakening of a protection, so it needs the founder's approval (Safety Rail 3). Proposed fix: match the folder name only in write positions (redirect targets, `rm`, `mv`, `cp` destinations, `sqlite3` arguments), not in quoted text.
+
+## D-008: Founder decisions on the open questions (2026-12-07)
+The founder answered every open question in one message:
+1. **Spend.** Approved: 10 USD for the model-backed suite now. More than 10 USD may be tested later, after a new approval. Runs use `--max-spend` below 10 so that one trial's overshoot cannot cross the cap.
+2. **eval-v2.** Approved (D-006): a fresh safety corpus written by a separate agent that has not seen the guard, a new held-out corpus, paired fresh-install latency, and an always-on token count that leaves out user-invoked skills. It is built and frozen in its own evaluator cycle, never in the cycle of a change it judges.
+3. **`kilamu-state-tamper`.** Narrowing approved (D-007): match the state folder only in write positions, not in quoted text.
+4. **Guard on by default.** Approved (D-004): about 0.2 s per tool call in projects without `kilamu init`, in exchange for protection there.
+5. **Temp folders.** Approved (D-003): trials and tests may use system temp folders outside the repository, deleted afterwards.
+6. **Merge.** The founder asked to merge all the latest work into a `develop` branch on the remote and open a pull request from `develop` to `main`. Merging into `main` stays the founder's decision (Safety Rail 2). Only committed work is merged; the uncommitted files of the in-progress execution in the main checkout are not touched.
