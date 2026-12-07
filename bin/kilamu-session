@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Kilamu Code session save and resume (scripts/session_save.py). Python 3.11+, standard library only.
+SELF="$0"
+RESOLVED="$(readlink -f "$SELF" 2>/dev/null || true)"
+[ -n "$RESOLVED" ] && SELF="$RESOLVED"
+exec python3 "$(cd "$(dirname "$SELF")/.." && pwd)/scripts/session_save.py" "$@"
