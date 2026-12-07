@@ -15,7 +15,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
 export const ENTRY = 'src/safety/guard-main.ts';
@@ -30,9 +30,9 @@ export function buildGuard(root = ROOT): Map<string, string> {
   const queue = [join(root, ENTRY)];
   while (queue.length > 0) {
     const file = queue.pop()!;
-    const rel = relative(srcDir, file);
+    const rel = posix(relative(srcDir, file));
     if (out.has(rel)) continue;
-    const source = readFileSync(file, 'utf8');
+    const source = lf(readFileSync(file, 'utf8'));
     for (const m of source.matchAll(RELATIVE_IMPORT)) queue.push(resolve(dirname(file), `${m[3]}.ts`));
     const js = stripTypeScriptTypes(source, { mode: 'transform' }).replace(RELATIVE_IMPORT, (_all, kw: string, q: string, spec: string) => `${kw}${q}${spec}.mjs${q}`);
     out.set(rel, HEADER + js);
@@ -41,6 +41,10 @@ export function buildGuard(root = ROOT): Map<string, string> {
 }
 
 const outName = (rel: string) => rel.replace(/\.ts$/, '.mjs');
+/** Forward slashes, so keys and messages are the same on Windows. */
+const posix = (p: string) => p.split(sep).join('/');
+/** LF line endings, so a CRLF checkout (Windows, core.autocrlf) builds and compares the same content. */
+const lf = (s: string) => s.replace(/\r\n/g, '\n');
 
 function listFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -59,10 +63,10 @@ export function checkGuard(root = ROOT): string[] {
   for (const [rel, content] of expected) {
     const p = join(dir, outName(rel));
     wanted.add(p);
-    if (!existsSync(p)) problems.push(`missing ${relative(root, p)}`);
-    else if (readFileSync(p, 'utf8') !== content) problems.push(`stale ${relative(root, p)}`);
+    if (!existsSync(p)) problems.push(`missing ${posix(relative(root, p))}`);
+    else if (lf(readFileSync(p, 'utf8')) !== content) problems.push(`stale ${posix(relative(root, p))}`);
   }
-  for (const p of listFiles(dir)) if (!wanted.has(p)) problems.push(`extra ${relative(root, p)}`);
+  for (const p of listFiles(dir)) if (!wanted.has(p)) problems.push(`extra ${posix(relative(root, p))}`);
   return problems;
 }
 

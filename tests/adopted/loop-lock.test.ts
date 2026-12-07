@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -101,7 +102,8 @@ describe('A4 loop lock (adapted from OMC session-lock.ts)', () => {
     const mod = join(ROOT, 'src', 'adopted', 'loop-lock.ts');
     const files = Array.from({ length: 40 }, (_, i) => join(dir, 'race', `l${i}.lock`));
     const startAt = Date.now() + 1500; // every process spins until this instant, so the acquires really overlap
-    const script = `const { acquire } = await import(${JSON.stringify(mod)});
+    // A file URL, not a path: `C:\\...` is not a valid import specifier on Windows.
+    const script = `const { acquire } = await import(${JSON.stringify(pathToFileURL(mod).href)});
       const files = ${JSON.stringify(files)};
       while (Date.now() < ${startAt}) {}
       process.stdout.write(files.map((f) => (acquire(f, 'racer-' + process.argv[1]).acquired ? '1' : '0')).join(''));`;

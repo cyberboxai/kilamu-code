@@ -49,6 +49,17 @@ describe('the generated guard copy', () => {
     expect(checkGuard(root).sort()).toEqual([`extra ${OUT_DIR}/leftover.mjs`, `missing ${OUT_DIR}/core/errors.mjs`]);
   });
 
+  it('treats a CRLF checkout (Windows, core.autocrlf) of src/ and of the copy as up to date', () => {
+    const root = tempDir('kilamu-guard-crlf-');
+    cpSync(join(ROOT, 'src'), join(root, 'src'), { recursive: true });
+    writeGuard(root);
+    const crlf = (p: string) => writeFileSync(p, readFileSync(p, 'utf8').replace(/\r?\n/g, '\r\n'));
+    crlf(join(root, 'src/safety/guard.ts'));
+    crlf(join(root, OUT_DIR, 'safety/guard.mjs'));
+    expect(checkGuard(root)).toEqual([]);
+    expect([...buildGuard(root).keys()].every((k) => !k.includes('\\'))).toBe(true);
+  });
+
   it('decides exactly like the TypeScript guard', async () => {
     const js = (await import(join(ROOT, OUT_DIR, 'safety/guard.mjs'))) as { evaluate: typeof evaluate };
     const calls: Array<[string, Record<string, unknown>, string | null]> = [
