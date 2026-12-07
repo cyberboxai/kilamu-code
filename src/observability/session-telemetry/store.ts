@@ -6,7 +6,7 @@ import { validateEvent, type ResourceUpdate, type TelemetryEvent } from './schem
  * telemetry recorder is registered once per observed event, so its id carries the event name.
  */
 export const KILAMU_HOOK_IDS: readonly string[] = [
-  'session-start', 'pre-compact', 'task-completed', 'post-tool-use', 'track-read', 'session-end', 'guard',
+  'session-start', 'pre-compact', 'task-completed', 'post-tool-use', 'track-read', 'session-end', 'guard', 'adopted-pretool',
   'telemetry:PostToolUse', 'telemetry:PostToolUseFailure', 'telemetry:SubagentStart', 'telemetry:SubagentStop',
   'telemetry:TaskCreated', 'telemetry:TeammateIdle', 'telemetry:UserPromptExpansion', 'telemetry:PostCompact',
 ];

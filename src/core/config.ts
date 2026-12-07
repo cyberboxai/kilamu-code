@@ -72,6 +72,24 @@ export interface KilamuConfig {
   hud: HudConfig;
   /** Terminal Intelligence: session messages and `kilamu hud log` (docs/VERBOSITY_CONFIGURATION.md). Also user-scope. */
   terminal: TerminalConfig;
+  /**
+   * Components adopted from OMC and ECC (ADOPTION.md, THIRD_PARTY_NOTICES.md). Everything is off until
+   * enabled here; with the defaults Kilamu behaves exactly as before.
+   */
+  adopted: AdoptedConfig;
+}
+
+export const ADOPTED_PROFILES = ['minimal', 'standard', 'strict'] as const;
+
+export interface AdoptedConfig {
+  /** Run the adopted PreToolUse checks (hooks/adopted-pretool.sh). */
+  enabled: boolean;
+  /** minimal: git hook bypass only; standard: plus linter config protection; strict: all checks, and ask becomes deny. */
+  profile: (typeof ADOPTED_PROFILES)[number];
+  /** Check ids to skip even when the profile includes them (e.g. ["config-protection"]). */
+  disabled: string[];
+  /** Allow `kilamu loop acquire|heartbeat|release|status`: one orchestrator loop per worktree. */
+  loopLock: boolean;
 }
 
 export const VERBOSITY_LEVELS = ['quiet', 'normal', 'verbose', 'debug'] as const;
@@ -189,6 +207,12 @@ export const DEFAULT_CONFIG: KilamuConfig = {
     glyphs: 'auto',
     groupRepeated: true,
   },
+  adopted: {
+    enabled: false,
+    profile: 'standard',
+    disabled: [],
+    loopLock: false,
+  },
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -246,6 +270,7 @@ function validate(c: KilamuConfig): KilamuConfig {
   }
   validateHud(c.hud);
   validateTerminal(c.terminal);
+  validateAdopted(c.adopted);
   if (!(c.memory.promotionConfidence >= 0 && c.memory.promotionConfidence <= 1)) throw new KilamuError('CONFIG_INVALID', 'memory.promotionConfidence must be within 0..1');
   for (const [k, v] of Object.entries(c.models)) {
     if (!['haiku', 'sonnet', 'opus', 'fable', 'inherit'].includes(v)) throw new KilamuError('CONFIG_INVALID', `models.${k} invalid: ${v}`);
@@ -259,6 +284,11 @@ function validateHud(h: HudConfig): void {
   for (const [k, v] of [['hud.gitTtlSec', h.gitTtlSec], ['hud.refreshIntervalSec', h.refreshIntervalSec]] as const) {
     if (!Number.isInteger(v) || v < 0 || v > 3_600) throw new KilamuError('CONFIG_INVALID', `${k} must be an integer 0..3600`);
   }
+}
+
+function validateAdopted(a: AdoptedConfig): void {
+  if (!(ADOPTED_PROFILES as readonly string[]).includes(a.profile)) throw new KilamuError('CONFIG_INVALID', `adopted.profile must be one of ${ADOPTED_PROFILES.join(', ')}`);
+  if (!a.disabled.every((id) => typeof id === 'string' && /^[a-z0-9-]{1,64}$/.test(id))) throw new KilamuError('CONFIG_INVALID', 'adopted.disabled must list check ids (lowercase letters, digits, dashes)');
 }
 
 function validateTerminal(t: TerminalConfig): void {

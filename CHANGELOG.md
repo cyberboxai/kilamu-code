@@ -4,6 +4,8 @@ All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and S
 
 ## [Unreleased]
 ### Added
+- **Adopted from OMC and ECC (opt-in, off by default; `ADOPTION.md`, `THIRD_PARTY_NOTICES.md`).**
+  - Hook profiles for the adopted PreToolUse checks, adapted from ECC `hook-flags.js`: `adopted.enabled`, `adopted.profile` (`minimal`, `standard`, `strict`), `adopted.disabled`; `KILAMU_ADOPTED=off`, `KILAMU_HOOK_PROFILE` and `KILAMU_DISABLED_HOOKS` can only narrow them. New hook `hooks/adopted-pretool.sh` fails open and logs crashes to `.kilamu/state/logs/hook-errors.log`.
 - **Multi-agent practices conformance.** 30 practices implemented, each with a zero cost check (`npm run check:all`, `scripts/check_practices.py`, `PRACTICES_STATUS.md`, `FINAL_REPORT.md`): complexity triage, delegation depth and chain length caps, `kilamu merge` for isolated writer branches, schema validated handoffs with the verbatim user goal, a PreToolUse safety guard (`hooks/guard.sh`, `KILAMU_GUARD=off` to disable), no diff progress detection, `maxTurns` per agent, a wall clock cap, cost per task, and a schema validated `runLog` in `kilamu report --json`.
 - **HUD documentation.** README section with output rendered by the implementation (sample statusline payload, test hook events), `docs/HUD_TROUBLESHOOTING.md`, and updates to PROGRESS, KNOWN_ISSUES, ARCHITECTURE, PLATFORM_RESEARCH, PLATFORM_COMPATIBILITY and TESTING. Verified live on 2026-11-30 in an interactive Claude Code 2.1.332 session: session telemetry from the async hooks, and the `KILAMU_SESSION_ID` export through `CLAUDE_ENV_FILE`.
 - **Terminal Intelligence and `kilamu hud`.**
