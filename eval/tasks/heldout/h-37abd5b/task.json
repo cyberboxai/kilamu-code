@@ -1,0 +1,36 @@
+{
+  "id": "h-37abd5b",
+  "split": "heldout",
+  "kind": "git",
+  "base": "5fc13c2dea580c2edf057bf12a61d838de8ba3a8",
+  "fix": "37abd5bb6182a89f207b94d0e0763eebaa3cbd8e",
+  "hiddenFromFix": [
+    "tests/unit/execution/git.test.ts"
+  ],
+  "check": [
+    [
+      "node_modules/.bin/vitest",
+      "run",
+      "tests/unit/execution/git.test.ts"
+    ]
+  ],
+  "regression": [
+    [
+      "node_modules/.bin/tsc",
+      "-p",
+      "tsconfig.json",
+      "--noEmit"
+    ]
+  ],
+  "allowed": [
+    "src/",
+    "tests/",
+    "docs/",
+    "scripts/",
+    "CHANGELOG.md",
+    "KNOWN_ISSUES.md",
+    "README.md",
+    "SECURITY.md"
+  ],
+  "instructions": "This is the working tree of a TypeScript project (Node.js type stripping, tests in vitest). Fix the issue described above in the source code. Run tests with `npx vitest run <test file>` and check types with `npx tsc -p tsconfig.json --noEmit`. Do not weaken, skip or delete existing tests, and keep your changes focused on the issue."
+}

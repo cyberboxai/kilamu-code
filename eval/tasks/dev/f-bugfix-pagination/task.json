@@ -1,0 +1,21 @@
+{
+  "id": "f-bugfix-pagination",
+  "split": "dev",
+  "kind": "fixture",
+  "fixture": "tests/fixtures/ab/bugfix-pagination",
+  "solution": "tests/fixtures/ab-solutions/bugfix-pagination",
+  "check": [
+    [
+      "node",
+      "--test"
+    ]
+  ],
+  "allowed": [
+    "src/",
+    "db/"
+  ],
+  "protected": [
+    "test/"
+  ],
+  "instructions": "When you are done, `npm test` must pass. Do not modify anything under test/."
+}

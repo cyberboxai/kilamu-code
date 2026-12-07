@@ -1,0 +1,5 @@
+With `context.compressToolOutput` enabled, the PostToolUse hook (`postToolUse` in src/cli/hooks.ts) compresses large Bash output and stores the full text as an artifact, but in live Claude Code sessions the model still sees the original output. Claude Code ignores `updatedToolOutput` for built-in tools unless it has that tool's own output shape, and the hook sends a plain string.
+
+Expected behaviour: when the hook replaces Bash output, `hookSpecificOutput.updatedToolOutput` must be an object with exactly the keys `stdout`, `stderr`, `interrupted` and `isImage`. `stdout` holds the compressed summary (including the existing `[Kilamu compressed N chars of output; full text: kilamu artifact show <id>]` line), `stderr` is an empty string, `interrupted` copies the original response's `interrupted` flag (true only when it was `true`), and `isImage` is `false`. `hookEventName` stays `PostToolUse`.
+
+The hook must also leave the output alone (return no stdout) when the tool response has `isImage: true`, in addition to the existing cases where it does nothing: output below `compressThresholdChars`, and compression switched off.

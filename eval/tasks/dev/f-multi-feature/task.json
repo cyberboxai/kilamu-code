@@ -1,0 +1,21 @@
+{
+  "id": "f-multi-feature",
+  "split": "dev",
+  "kind": "fixture",
+  "fixture": "tests/fixtures/ab/multi-feature",
+  "solution": "tests/fixtures/ab-solutions/multi-feature",
+  "check": [
+    [
+      "node",
+      "--test"
+    ]
+  ],
+  "allowed": [
+    "src/",
+    "db/"
+  ],
+  "protected": [
+    "test/"
+  ],
+  "instructions": "When you are done, `npm test` must pass. Do not modify anything under test/."
+}

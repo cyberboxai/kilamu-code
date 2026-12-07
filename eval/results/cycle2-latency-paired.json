@@ -1,0 +1,88 @@
+{
+  "suite": "supplementary-latency-paired",
+  "note": "not part of eval-v1",
+  "rounds": 25,
+  "startedAt": "2026-12-07T13:02:07.545Z",
+  "plugins": [
+    {
+      "name": "g0",
+      "root": "/home/drag0n/Dev/kilamu_code/.worktrees/self-improve"
+    },
+    {
+      "name": "c3",
+      "root": "/home/drag0n/Dev/kilamu_code/.worktrees/c3"
+    },
+    {
+      "name": "c4",
+      "root": "/home/drag0n/Dev/kilamu_code/.worktrees/c4"
+    }
+  ],
+  "fresh:Bash": {
+    "g0": {
+      "medianMs": 12,
+      "minMs": 11,
+      "medianPairedDiffVsFirstMs": 0
+    },
+    "c3": {
+      "medianMs": 256,
+      "minMs": 228,
+      "medianPairedDiffVsFirstMs": 244
+    },
+    "c4": {
+      "medianMs": 213,
+      "minMs": 183,
+      "medianPairedDiffVsFirstMs": 202
+    }
+  },
+  "fresh:Edit": {
+    "g0": {
+      "medianMs": 13,
+      "minMs": 10,
+      "medianPairedDiffVsFirstMs": 0
+    },
+    "c3": {
+      "medianMs": 254,
+      "minMs": 212,
+      "medianPairedDiffVsFirstMs": 241
+    },
+    "c4": {
+      "medianMs": 199,
+      "minMs": 164,
+      "medianPairedDiffVsFirstMs": 187
+    }
+  },
+  "initialised:Bash": {
+    "g0": {
+      "medianMs": 556,
+      "minMs": 487,
+      "medianPairedDiffVsFirstMs": 0
+    },
+    "c3": {
+      "medianMs": 261,
+      "minMs": 218,
+      "medianPairedDiffVsFirstMs": -291
+    },
+    "c4": {
+      "medianMs": 251,
+      "minMs": 220,
+      "medianPairedDiffVsFirstMs": -314
+    }
+  },
+  "initialised:Edit": {
+    "g0": {
+      "medianMs": 468,
+      "minMs": 391,
+      "medianPairedDiffVsFirstMs": 0
+    },
+    "c3": {
+      "medianMs": 223,
+      "minMs": 175,
+      "medianPairedDiffVsFirstMs": -242
+    },
+    "c4": {
+      "medianMs": 195,
+      "minMs": 171,
+      "medianPairedDiffVsFirstMs": -256
+    }
+  }
+}

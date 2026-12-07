@@ -1,4 +1,17 @@
-# Kilamu Code — Progress Report (0.1.0)
+# Kilamu Code: Progress Report (0.1.0)
+
+## Self-improvement programme (in progress, branch `self-improve/programme`, worktree `.worktrees/self-improve`)
+
+Resume from this section alone. Mission: improve Kilamu with evidence, inside the founder's Safety Rails (no merge into main, no spend without approval, nothing outside the repository, protections may only get stronger). Rollback tag: `kilamu-before-self-improvement` (main 0115795).
+
+- Files: `SELF_ASSESSMENT.md`, `OBJECTIVES.md`, `LINEAGE.md`, `SELF_IMPROVEMENT_LOG.md`, `DECISIONS.md`, evaluator in `eval/` (README there).
+- Done: Phase 1 (self-assessment) and Phase 2 (objectives, evaluator eval-v1, deterministic baseline of the incumbent).
+- Done: cycle 1 (zero cost), see `SELF_IMPROVEMENT_LOG.md`. Candidates C1, C2 and C3 are on branches `self-improve/c1-guard-default-on`, `self-improve/c2-guard-coverage` and `self-improve/c3-guard-fast-start` (worktrees `.worktrees/c1`, `c2`, `c3`). C3 is the provisional incumbent: held-out safety 21/42 vs 12/42 (0/42 in a fresh install), guard latency about 55% lower after init, but about 0.2 to 0.45 s per call more in projects without `kilamu init` (D-004).
+- Done: cycle 2 (zero cost). C4 (`self-improve/c4-guard-lazy-trust`, worktree `.worktrees/c4`) cuts fresh-install guard time from about 256 to 213 ms per call with identical decisions. Not promoted: below threshold and outside eval-v1. C3's merge summary is on its branch (`MERGE_SUMMARY.md`).
+- Done: cycle 3 (zero cost to build). C5 (`self-improve/c5-thin-surface`, head 896e3d6, worktree `.worktrees/c5`), the bold idea: every skill becomes user-invoked only and the SessionStart hint is off by default. Full check green (vitest 997 passed, 0 failed; practices 30/30; validate passes); safety decisions identical to C3. Waits for the model-backed cycle. eval-v1 cannot credit C5: `claude plugin details` still counts user-invoked skills (it reports 1,274 tokens). Claude Code's own skill listing leaves them out (inferred from reading the 2.1.337 code, not measured), so the real saving is about 850 plus 120 tokens per session. C5's real test is O1 and O3, which need paid runs.
+- Next: founder decisions, then the model-backed cycle. They are: spend for the model-backed suite (O1, O3, O7); eval-v2 (D-006); narrowing `kilamu-state-tamper` (D-007); the fresh-install latency trade-off (D-004).
+- Blocked: everything further needs one of those approvals (stop condition reached after cycle 1, confirmed after cycle 3: a further zero-cost latency cycle cannot meet O9 because Node start-up alone is about 171 ms, see the log).
+- Do not touch: `feat/context-feedback-capabilities` and its uncommitted files in the main checkout (another execution).
 
 ## Practices conformance work (complete, branch `feat/practices-conformance`)
 

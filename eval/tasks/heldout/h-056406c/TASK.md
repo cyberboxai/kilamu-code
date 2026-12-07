@@ -1,0 +1,5 @@
+Without Tree-sitter, the heuristic TypeScript/JavaScript extractor (`ts.extract` in src/knowledge/extractors/typescript.ts) does not recognise regex literals. A top-level regex that contains a quote or a backtick, such as the one in `s.replace(/`/g, '')` or `const quotes = /['"]/;`, is read as the start of a string that runs to the end of the file. Every later call is lost and function ranges are cut short; one real file in this repository lost all 31 of its calls.
+
+Expected behaviour: regex literals are skipped as regex literals, including ones with an escaped slash such as `/x\/y/.test(s)`, while ordinary divisions (`a(s) / 2 / 3`, `x / 2`, `typeof x / 1`) and JSX closing tags such as `</p>` keep working as before.
+
+For example, in a file that starts with `const unquote = (s: string): string => s.replace(/`/g, '');` and `const quotes = /['"]/;`, followed by one-line functions where `a` calls `b` and `unquote`, `b` calls `a`, `c` calls `b`, a JSX component `View` returns `<p>see</p>`, and `d` calls `a`, all of those CALLS edges must be found, and `d` must span only its own line.
