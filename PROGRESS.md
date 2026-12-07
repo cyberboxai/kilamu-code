@@ -1,6 +1,6 @@
 # Kilamu Code — Progress Report (0.1.0)
 
-## OMC and ECC principles (in progress, branch `feat/omc-ecc-principles`)
+## OMC and ECC principles (complete, branch `feat/omc-ecc-principles`)
 
 Resume from this section alone. Mission: adopt principles from oh-my-claudecode and ecc (MIT) into Kilamu by
 re-implementation, zero cost (no model calls; network only in Phase 0), every new hook, scanner and gate off
@@ -11,7 +11,7 @@ PRACTICES_STATUS for the 14 principles, ADOPTION, FINAL_REPORT) and root `THIRD_
 
 - Phase 0 done: OMC `a1ae209c` and ECC `4adeee67` cloned to `/tmp/kilamu-refs/`, both MIT; README counts checked (`docs/adoption/REFERENCES.md`); status audit (`docs/adoption/PRACTICES_STATUS.md`).
 - Phase 1 done: `docs/adoption/ADOPTION.md`, 8 build items.
-- Baseline: running.
+- Baseline (clean worktree `.worktrees/omc-ecc-base` at `f46b095`): typecheck clean; vitest 929 passed, 1 failed (P20 real CLI test, 30 s timeout under load, passes alone 7/7), 2 skipped; Python 50 OK; `check_practices --check` already stale at the base (SKILL.md line shift).
 - Item 1 (with 2) done: `scripts/evidence_gate.py`, `bin/kilamu-evidence`, 11 tests, mutation check 8/8 caught.
 - Item 7 done: `scripts/review_bundle.py`, `bin/kilamu-review`, 14 tests; mutation check first left 1 of 10 alive (a missing criterion was only caught through the APPROVE rule), test strengthened, now 10/10.
 - Item 8 done: `hooks/profile.sh`, `hookProfileAllows` in `src/cli/hook-gate.ts`, guard rule `hook-profile-change` (ask), 5 tests, 8/8 mutations caught, hook and guard vitest suites 157 passed.
@@ -20,7 +20,10 @@ PRACTICES_STATUS for the 14 principles, ADOPTION, FINAL_REPORT) and root `THIRD_
 - Item 3 done: `scripts/preflight.py`, `hooks/preflight.sh` (registered for Bash, no-op unless trusted, in profile and `features.preflight`), `bin/kilamu-preflight`, 14 tests, 12/12 mutations caught. Benign twins caught two false positives in my own rules (SQL words in a grep, `.env.example`), fixed in the rules.
 - Item 11 (with 5) done: `scripts/session_save.py`, `bin/kilamu-session`, SECURITY.md warning, 9 tests, 10/10 mutations caught.
 - Item 4 done: `scripts/loop_lock.py`, `bin/kilamu-lock`, 14 tests incl. 8 process races, 11/11 mutations caught. Race mutations were first caught only by chance; two deterministic tests fixed that. Not wired into the orchestrate skill (that would change prompts for everyone).
-- Next: Phase 3 full check with flags off, regenerate root PRACTICES_STATUS.md, Phase 4 report.
+- Phase 3 done: 83/83 mutations caught (8 survivors at first, each fixed); flags off: 26/26 hook runs identical to the base, the new hook silent; final `check_all` with Python networking blocked: typecheck clean, vitest 933 passed 2 skipped, Python 147 OK, practices 30 IMPLEMENTED.
+- Phase 4 done: `docs/adoption/FINAL_REPORT.md`, CHANGELOG entry.
+- Next: nothing in scope. For the founder: review the branch; decide whether to wire the loop lock, evidence ledger and manifest into the skill and engine; item 13 later. Expect merge conflicts with the uncommitted main checkout work in hooks.json and session telemetry.
+- Leftovers: detached worktree `.worktrees/omc-ecc-base` (baseline only; remove with `git worktree remove --force .worktrees/omc-ecc-base`, it holds only untracked __pycache__), clones in `/tmp/kilamu-refs/`.
 - Blocked: nothing.
 
 ## Context and feedback capabilities (in progress, branch `feat/context-feedback-capabilities`)
