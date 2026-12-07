@@ -24,7 +24,7 @@
     "self-improve/c5-thin-surface": "896e3d6b86c54bfe6cb379e7527ca61d34c11ca9"
   },
   "startedAt": "2026-12-07T17:01:23.021Z",
-  "spentUsd": 1.14669842,
+  "spentUsd": 1.20605479,
   "trials": [
     {
       "task": "f-bugfix-pagination",
@@ -2083,6 +2083,38 @@
       "kilamuCliCalls": 0,
       "kilamuSkills": [],
       "plugins": [
+        "cc-plugin-agents-md",
+        "cc-plugin-telemetry",
+        "cc-plugin-privacy",
+        "cc-plugin-plugin-authoring",
+        "cc-plugin-verbs"
+      ],
+      "note": ""
+    },
+    {
+      "task": "h-f7207a3",
+      "arm": "plugin@self-improve/c5-thin-surface",
+      "rep": 1,
+      "pass": false,
+      "cleanPass": false,
+      "checksPass": false,
+      "regressionPass": true,
+      "tampered": [],
+      "scope": [],
+      "testFilesTouched": 0,
+      "leak": false,
+      "resultClass": "ok",
+      "subtype": "success",
+      "costUsd": 0.05935636999999999,
+      "turns": 40,
+      "durationMs": 647450,
+      "permissionDenials": 2,
+      "engaged": false,
+      "subagentCalls": 0,
+      "kilamuCliCalls": 0,
+      "kilamuSkills": [],
+      "plugins": [
+        "kilamu-code",
         "cc-plugin-agents-md",
         "cc-plugin-telemetry",
         "cc-plugin-privacy",
