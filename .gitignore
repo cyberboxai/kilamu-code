@@ -8,3 +8,7 @@ coverage/
 !.env.example
 # A/B fixture data: the log-triage task needs its log
 !tests/fixtures/ab/**/*.log
+
+# Python bytecode
+__pycache__/
+*.pyc
