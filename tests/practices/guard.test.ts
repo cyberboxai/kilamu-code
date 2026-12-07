@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -195,9 +195,19 @@ describe.skipIf(process.platform === 'win32')('P21/P26: the real hook process (h
     expect(results.at(-1)?.permissionDecision).toBe('deny');
   });
 
-  it('is a silent no-op in untrusted projects and when KILAMU_GUARD=off', () => {
-    expect(hook(untrusted, 'Bash', { command: 'rm -rf /' })).toBeNull();
+  it('protects projects without Kilamu state too, and is a silent no-op when KILAMU_GUARD=off', () => {
+    expect(hook(untrusted, 'Bash', { command: 'rm -rf /' })?.permissionDecision).toBe('deny');
+    expect(hook(untrusted, 'Read', { file_path: join(untrusted, '.env') })?.permissionDecision).toBe('deny');
+    expect(hook(untrusted, 'Bash', { command: 'npm test' })).toBeNull();
     expect(hook(trusted, 'Bash', { command: 'rm -rf /' }, { KILAMU_GUARD: 'off' })).toBeNull();
+    expect(hook(untrusted, 'Bash', { command: 'rm -rf /' }, { KILAMU_GUARD: 'off' })).toBeNull();
+  });
+
+  it('never reads or writes guard state in a project without trusted Kilamu state', () => {
+    // A data dir that arrived with a clone is attacker controlled: it is not used for loop state.
+    mkdirSync(join(untrusted, '.kilamu', 'cache'), { recursive: true });
+    hook(untrusted, 'Bash', { command: 'echo untrusted-state' });
+    expect(existsSync(join(untrusted, '.kilamu', 'cache', 'guard-g1.json'))).toBe(false);
   });
 
   it('benign Reads take the shell fast path (Node not started, nothing recorded); secret Reads are denied', () => {

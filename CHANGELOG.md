@@ -3,6 +3,9 @@
 All notable changes follow [Keep a Changelog](https://keepachangelog.com/) and SemVer.
 
 ## [Unreleased]
+### Changed
+- **The PreToolUse guard protects every project, not only initialised ones.** Its decisions depend only on the tool call, so it no longer waits for `kilamu init`. Loop detection still needs trusted Kilamu state, and an untrusted data dir is never read or written. `KILAMU_GUARD=off` still turns it off. Measured with the self-improvement evaluator: dangerous calls blocked in a fresh install went from 0 of 50 to the same count as an initialised project.
+
 ### Added
 - **Multi-agent practices conformance.** 30 practices implemented, each with a zero cost check (`npm run check:all`, `scripts/check_practices.py`, `PRACTICES_STATUS.md`, `FINAL_REPORT.md`): complexity triage, delegation depth and chain length caps, `kilamu merge` for isolated writer branches, schema validated handoffs with the verbatim user goal, a PreToolUse safety guard (`hooks/guard.sh`, `KILAMU_GUARD=off` to disable), no diff progress detection, `maxTurns` per agent, a wall clock cap, cost per task, and a schema validated `runLog` in `kilamu report --json`.
 - **HUD documentation.** README section with output rendered by the implementation (sample statusline payload, test hook events), `docs/HUD_TROUBLESHOOTING.md`, and updates to PROGRESS, KNOWN_ISSUES, ARCHITECTURE, PLATFORM_RESEARCH, PLATFORM_COMPATIBILITY and TESTING. Verified live on 2026-11-30 in an interactive Claude Code 2.1.332 session: session telemetry from the async hooks, and the `KILAMU_SESSION_ID` export through `CLAUDE_ENV_FILE`.
