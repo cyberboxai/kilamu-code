@@ -1,6 +1,6 @@
 """Pre-flight danger scan: an advisory look at planned commands before they run.
 
-Idea adapted from oh-my-claudecode (lookout: mechanically checkable signals, evidence and advice on every finding,
+Idea adapted (no code was copied) from oh-my-claudecode (lookout: mechanically checkable signals, evidence and advice on every finding,
 advisory, prefer misses over alarm fatigue). See THIRD_PARTY_NOTICES.md. Standard library only, no model, no
 network. Off unless ``features.preflight``.
 

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 FLAGS = ("repomap", "checks_hook", "triage", "compact_output")
-# Capabilities adopted from oh-my-claudecode and ecc (docs/adoption/ADOPTION.md): off unless set to true.
+# Capabilities adopted from oh-my-claudecode and ecc as ideas, no code was copied (docs/adoption/ADOPTION.md): off unless set to true.
 OPT_IN_FLAGS = ("evidence_gate", "fresh_review", "install_manifest", "config_scan", "preflight", "session_save", "loop_lock")
 # Exit code of a capability CLI whose flag is off, so "disabled" is never mistaken for "passed".
 EXIT_DISABLED = 3

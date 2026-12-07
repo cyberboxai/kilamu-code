@@ -1,6 +1,6 @@
 """Loop lock: one primary loop authority per worktree, so two orchestrator loops never fight over one repo.
 
-Idea adapted from oh-my-claudecode ("choose one primary loop authority per session"). OMC's named profiles rely
+Idea adapted (no code was copied) from oh-my-claudecode ("choose one primary loop authority per session"). OMC's named profiles rely
 on Linux ``flock``; this lock uses exclusive file creation (O_CREAT | O_EXCL), which works on every platform
 Python supports. See THIRD_PARTY_NOTICES.md. Standard library only. Off unless ``features.loop_lock``.
 

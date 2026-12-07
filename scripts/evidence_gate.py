@@ -1,6 +1,6 @@
 """Evidence gate: a goal is done only when a file ledger holds passing evidence for every acceptance criterion.
 
-Idea adapted from oh-my-claudecode (ralph: no completion without test, build, lint and typecheck evidence,
+Idea adapted (no code was copied) from oh-my-claudecode (ralph: no completion without test, build, lint and typecheck evidence,
 with capped iterations; ultragoal: goal, checkpoints and ledger as files, without starting a loop). See
 THIRD_PARTY_NOTICES.md. Standard library only, no model, no network. Off unless ``features.evidence_gate``.
 

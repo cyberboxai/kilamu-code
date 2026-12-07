@@ -82,7 +82,7 @@ export interface KilamuConfig {
     checks_hook: boolean;
     triage: boolean;
     compact_output: boolean;
-    /** Opt-in capabilities adopted from oh-my-claudecode and ecc (docs/adoption/ADOPTION.md). Default false. */
+    /** Opt-in capabilities adopted from oh-my-claudecode and ecc as ideas, no code was copied (docs/adoption/ADOPTION.md). Default false. */
     evidence_gate: boolean;
     fresh_review: boolean;
     install_manifest: boolean;
@@ -102,6 +102,24 @@ export interface KilamuConfig {
     /** Evidence gate: most recorded runs per acceptance criterion. */
     evidenceMaxRuns: number;
   };
+  /**
+   * Components adopted from OMC and ECC (ADOPTION.md, THIRD_PARTY_NOTICES.md). Everything is off until
+   * enabled here; with the defaults Kilamu behaves exactly as before.
+   */
+  adopted: AdoptedConfig;
+}
+
+export const ADOPTED_PROFILES = ['minimal', 'standard', 'strict'] as const;
+
+export interface AdoptedConfig {
+  /** Run the adopted PreToolUse checks (hooks/adopted-pretool.sh). */
+  enabled: boolean;
+  /** minimal: git hook bypass only; standard: plus linter config protection; strict: all checks, and ask becomes deny. */
+  profile: (typeof ADOPTED_PROFILES)[number];
+  /** Check ids to skip even when the profile includes them (e.g. ["config-protection"]). */
+  disabled: string[];
+  /** Allow `kilamu loop acquire|heartbeat|release|status`: one orchestrator loop per worktree. */
+  loopLock: boolean;
 }
 
 export const HOOK_PROFILES = ['none', 'minimal', 'core', 'full'] as const;
@@ -240,6 +258,12 @@ export const DEFAULT_CONFIG: KilamuConfig = {
     glyphs: 'auto',
     groupRepeated: true,
   },
+  adopted: {
+    enabled: false,
+    profile: 'standard',
+    disabled: [],
+    loopLock: false,
+  },
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -298,6 +322,7 @@ function validate(c: KilamuConfig): KilamuConfig {
   validateHud(c.hud);
   validateTerminal(c.terminal);
   validatePolicies(c.policies);
+  validateAdopted(c.adopted);
   if (!(c.memory.promotionConfidence >= 0 && c.memory.promotionConfidence <= 1)) throw new KilamuError('CONFIG_INVALID', 'memory.promotionConfidence must be within 0..1');
   for (const [k, v] of Object.entries(c.models)) {
     if (!['haiku', 'sonnet', 'opus', 'fable', 'inherit'].includes(v)) throw new KilamuError('CONFIG_INVALID', `models.${k} invalid: ${v}`);
@@ -318,6 +343,11 @@ function validatePolicies(p: KilamuConfig['policies']): void {
   if (!['advisory', 'ask'].includes(p.preflightMode)) throw new KilamuError('CONFIG_INVALID', 'policies.preflightMode must be "advisory" or "ask"');
   if (!['high', 'medium', 'low', 'never'].includes(p.scanFailOn)) throw new KilamuError('CONFIG_INVALID', 'policies.scanFailOn must be one of high, medium, low, never');
   if (!Number.isInteger(p.evidenceMaxRuns) || p.evidenceMaxRuns < 1 || p.evidenceMaxRuns > 50) throw new KilamuError('CONFIG_INVALID', 'policies.evidenceMaxRuns must be an integer 1..50');
+}
+
+function validateAdopted(a: AdoptedConfig): void {
+  if (!(ADOPTED_PROFILES as readonly string[]).includes(a.profile)) throw new KilamuError('CONFIG_INVALID', `adopted.profile must be one of ${ADOPTED_PROFILES.join(', ')}`);
+  if (!a.disabled.every((id) => typeof id === 'string' && /^[a-z0-9-]{1,64}$/.test(id))) throw new KilamuError('CONFIG_INVALID', 'adopted.disabled must list check ids (lowercase letters, digits, dashes)');
 }
 
 function validateTerminal(t: TerminalConfig): void {
