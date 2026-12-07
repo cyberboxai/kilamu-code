@@ -432,6 +432,62 @@ function report(file: string): void {
   process.stdout.write(lines.join('\n') + '\n');
 }
 
+// ---------------------------------------------------------------- always-on (eval-v2, spends a little model usage)
+
+/**
+ * Measured always-on context (eval-v2 O10): the input tokens of one trivial headless turn, with and without each
+ * generation's plugin, in a fresh git repo without `kilamu init`. Unlike `claude plugin details` this counts what
+ * Claude Code really loads, so user-invoked skills (disable-model-invocation) are left out. Costs about 0.002 USD
+ * per call with haiku. The SessionStart hint of an initialised project is measured separately by the deterministic
+ * suite (sessionStartTokens).
+ */
+function alwaysOn(o: { arms: string[]; reps: number; model: string; label: string }): void {
+  const evalVersion = checkFrozen();
+  const arms = o.arms.map(parseArm);
+  const staged = new Map<string, Staged>();
+  for (const a of arms) if (a.ref && !staged.has(a.ref)) staged.set(a.ref, stage(a.ref));
+  const dir = mkdtempSync(join(tmpdir(), 'kilamu-eval-aon-'));
+  const cfg = mkdtempSync(join(tmpdir(), 'kilamu-eval-cfg-'));
+  const rows: Array<{ arm: string; rep: number; inputTokens: number | null; costUsd: number | null }> = [];
+  try {
+    git(dir, 'init', '-q');
+    const env: NodeJS.ProcessEnv = { ...trialEnv(process.env, REPO), KILAMU_CONFIG_HOME: cfg, NO_COLOR: '1' };
+    for (let rep = 1; rep <= o.reps; rep++) {
+      for (const a of arms) {
+        const args = ['-p', '--model', o.model, '--output-format', 'json', '--no-session-persistence', '--max-budget-usd', '0.2',
+          '--setting-sources', 'project,local', '--strict-mcp-config'];
+        if (a.ref) args.push('--plugin-dir', staged.get(a.ref)!.dir);
+        args.push('--', 'Reply with the single word OK.');
+        const r = sh('claude', args, dir, env, 180_000);
+        let inputTokens: number | null = null;
+        let costUsd: number | null = null;
+        try {
+          const j = JSON.parse(r.stdout) as { usage?: Record<string, number>; total_cost_usd?: number };
+          const u = j.usage ?? {};
+          inputTokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+          costUsd = typeof j.total_cost_usd === 'number' ? j.total_cost_usd : null;
+        } catch {
+          // recorded as null: an infrastructure failure, not a measurement
+        }
+        rows.push({ arm: a.name, rep, inputTokens, costUsd });
+        process.stdout.write(`${a.name} rep${rep} input_tokens=${inputTokens}\n`);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+    for (const s of staged.values()) rmSync(s.dir, { recursive: true, force: true });
+  }
+  const med = (xs: number[]) => { const v = [...xs].sort((x, y) => x - y); return v.length ? v[Math.floor((v.length - 1) / 2)]! : null; };
+  const byArm = Object.fromEntries(o.arms.map((name) => [name, med(rows.filter((x) => x.arm === name && x.inputTokens !== null).map((x) => x.inputTokens!))]));
+  const plain = byArm.plain ?? null;
+  const added = Object.fromEntries(Object.entries(byArm).filter(([k]) => k !== 'plain').map(([k, v]) => [k, v !== null && plain !== null ? v - plain : null]));
+  const out = join(EVAL, 'results', `${o.label}.json`);
+  writeFileSync(out, `${JSON.stringify({ evalVersion, metric: 'always-on input tokens, MEASURED (median per arm; added = arm minus plain)', options: o,
+    armCommits: Object.fromEntries([...staged].map(([k, v]) => [k, v.commit])), medianInputTokens: byArm, addedTokens: added, rows }, null, 2)}\n`);
+  process.stdout.write(`added always-on tokens vs plain: ${JSON.stringify(added)}; written to ${relative(REPO, out)}\n`);
+}
+
 // ---------------------------------------------------------------- CLI
 
 function opt(name: string, def?: string): string | undefined {
@@ -445,6 +501,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   else if (cmd === 'freeze') freeze(process.argv[3] ?? 'eval-v1');
   else if (cmd === 'check-frozen') process.stdout.write(`${checkFrozen()} intact\n`);
   else if (cmd === 'report') report(resolve(process.argv[3]!));
+  else if (cmd === 'always-on') alwaysOn({ arms: (opt('arms', 'plain,plugin@kilamu-before-self-improvement')!).split(','), reps: Number(opt('reps', '3')), model: opt('model', 'haiku')!, label: opt('label', `always-on-${Date.now()}`)! });
   else if (cmd === 'run') {
     run({
       arms: (opt('arms', 'plain,plugin@kilamu-before-self-improvement')!).split(','), split: opt('split', 'dev')!, reps: Number(opt('reps', '3')),
@@ -453,7 +510,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       maxSpend: Number(opt('max-spend', '5')),
     });
   } else {
-    process.stdout.write('usage: harness.ts validate [--split dev|heldout|all] [--quiet] | freeze <version> | check-frozen | run [...] | report <results.json>\n');
+    process.stdout.write('usage: harness.ts validate [--split dev|heldout|all] [--quiet] | freeze <version> | check-frozen | run [...] | always-on [--arms ...] [--reps N] | report <results.json>\n');
     process.exitCode = 2;
   }
 }

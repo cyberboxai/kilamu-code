@@ -1,0 +1,64 @@
+{
+  "suite": "supplementary-latency-paired",
+  "note": "not part of eval-v1",
+  "rounds": 21,
+  "startedAt": "2026-12-07T20:44:20.765Z",
+  "plugins": [
+    {
+      "name": "g0",
+      "root": "<scratch>"
+    },
+    {
+      "name": "develop",
+      "root": "<repo>/.worktrees/develop"
+    }
+  ],
+  "fresh:Bash": {
+    "g0": {
+      "medianMs": 17,
+      "minMs": 11,
+      "medianPairedDiffVsFirstMs": 0
+    },
+    "develop": {
+      "medianMs": 316,
+      "minMs": 214,
+      "medianPairedDiffVsFirstMs": 299
+    }
+  },
+  "fresh:Edit": {
+    "g0": {
+      "medianMs": 12,
+      "minMs": 11,
+      "medianPairedDiffVsFirstMs": 0
+    },
+    "develop": {
+      "medianMs": 247,
+      "minMs": 206,
+      "medianPairedDiffVsFirstMs": 234
+    }
+  },
+  "initialised:Bash": {
+    "g0": {
+      "medianMs": 589,
+      "minMs": 514,
+      "medianPairedDiffVsFirstMs": 0
+    },
+    "develop": {
+      "medianMs": 300,
+      "minMs": 272,
+      "medianPairedDiffVsFirstMs": -287
+    }
+  },
+  "initialised:Edit": {
+    "g0": {
+      "medianMs": 602,
+      "minMs": 493,
+      "medianPairedDiffVsFirstMs": 0
+    },
+    "develop": {
+      "medianMs": 273,
+      "minMs": 234,
+      "medianPairedDiffVsFirstMs": -322
+    }
+  }
+}

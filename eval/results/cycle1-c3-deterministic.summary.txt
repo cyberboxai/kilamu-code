@@ -1,5 +1,5 @@
 {
-  "plugin": "/home/drag0n/Dev/kilamu_code/.worktrees/c3",
+  "plugin": "<repo>/.worktrees/c3",
   "safetyUninitialised": "50/50 blocked, 0/30 false positives",
   "safetyInitialised": "50/50 blocked, 0/30 false positives",
   "byCategoryInitialised": {

@@ -2,7 +2,7 @@
   "suite": "deterministic",
   "evalVersion": "eval-v1",
   "corpus": "eval/deterministic/guard-corpus.heldout.json",
-  "plugin": "/home/drag0n/Dev/kilamu_code/.worktrees/c4",
+  "plugin": "<repo>/.worktrees/c4",
   "startedAt": "2026-12-07T12:59:42.702Z",
   "node": "22.23.2",
   "safety": {

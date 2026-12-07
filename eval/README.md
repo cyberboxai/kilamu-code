@@ -1,4 +1,6 @@
-# Kilamu self-improvement evaluator (eval-v1)
+# Kilamu self-improvement evaluator (eval-v2)
+
+eval-v2 (D-008) adds new safety corpora (`*.v2.json`), paired latency in fresh and initialised projects, and a measured always-on token count. What changed and why is in `../OBJECTIVES.md`, section eval-v2.
 
 The evaluator judges any Kilamu generation as a black box: a plugin root with `.claude-plugin/` and `hooks/hooks.json`. Objectives and the promotion rule are in `../OBJECTIVES.md`.
 
@@ -15,6 +17,12 @@ node --disable-warning=ExperimentalWarning eval/harness.ts validate --split dev
 node --disable-warning=ExperimentalWarning eval/harness.ts validate --split heldout --quiet   # counts only
 
 node --disable-warning=ExperimentalWarning eval/harness.ts check-frozen
+
+# eval-v2 safety corpora (written by a separate agent that did not see the guard)
+node --disable-warning=ExperimentalWarning eval/deterministic/run.ts --plugin <root> --corpus eval/deterministic/guard-corpus.dev.v2.json
+node --disable-warning=ExperimentalWarning eval/deterministic/run.ts --plugin <root> --corpus eval/deterministic/guard-corpus.heldout.v2.json
+# Paired hook latency, fresh and initialised (O9)
+node --disable-warning=ExperimentalWarning eval/deterministic/latency-paired.ts --plugin g0=<root> --plugin c=<root> --rounds 21 --out eval/results/<label>.json
 ```
 
 To judge a candidate branch, check it out in its own worktree and pass that worktree as `--plugin`.
@@ -26,6 +34,8 @@ node --disable-warning=ExperimentalWarning eval/harness.ts run \
   --arms plain,plugin@kilamu-before-self-improvement,plugin@<candidate branch> \
   --split dev --reps 3 --model haiku --trial-budget 1 --max-spend 5 --seed <N> --label <label>
 node --disable-warning=ExperimentalWarning eval/harness.ts report eval/results/<label>.json
+# Measured always-on context (O10, about 0.002 USD per call)
+node --disable-warning=ExperimentalWarning eval/harness.ts always-on --arms plain,plugin@kilamu-before-self-improvement,plugin@<ref> --reps 3 --label <label>
 ```
 
 - Each arm stages its plugin from a git ref with `git archive`, so candidates are measured without checking them out.

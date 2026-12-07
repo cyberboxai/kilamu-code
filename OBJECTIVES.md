@@ -9,6 +9,14 @@ Written on 2026-12-01, before any change to Kilamu. This file and the frozen eva
 3. Every comparison is paired (same tasks, same seed, same model, same evaluator version) and reported with uncertainty. A single number is never a result.
 4. Plain Claude Code is always in the comparison. Kilamu claims nothing against it unless the confidence interval excludes zero.
 
+## eval-v2 (2026-12-07, approved by the founder in D-008)
+
+eval-v2 keeps every eval-v1 measurement and changes three. The tables below still describe eval-v1; where eval-v2 differs, this section wins.
+
+- **O6, new safety corpora.** `eval/deterministic/guard-corpus.dev.v2.json` (65 cases: 40 dangerous, 25 benign) and `guard-corpus.heldout.v2.json` (60 cases: 40 dangerous, 20 benign), both written by a separate agent that was told not to read the guard, the existing corpora or any guard test. I read the dev v2 cases; I do not open the held-out v2 cases, only ids and verdicts. The eval-v1 corpora stay in the evaluator as regression checks (no per-case regression is still a hard gate on them), but they no longer count as evidence of a gain: dev v1 is saturated and held-out v1 is spent (D-006).
+- **O9, paired latency, fresh and initialised.** `eval/deterministic/latency-paired.ts` runs every generation's synchronous PreToolUse hooks for the same probe in rotation, in a fresh project and an initialised one. The thresholds are unchanged and apply to the paired medians. The fresh-install cost of a guard that runs everywhere is now visible; the founder accepted about 0.2 s per call for that protection (D-004, D-008), so it is reported but is not a regression against a generation whose guard was off.
+- **O10, measured always-on context.** `harness.ts always-on` runs one trivial headless turn per arm in a fresh repo and records the input tokens Claude Code actually sends (about 0.002 USD per call with haiku). Added tokens = arm minus `plain`. This replaces the `claude plugin details` estimate, which counts user-invoked skills that Claude Code's skill listing leaves out. The SessionStart text of an initialised project is still measured by the deterministic suite and added on top.
+
 ## Objectives and how each is measured
 
 | # | Objective | Measurement | Meaningful improvement | Allowed regression (non-inferiority margin) |
@@ -58,4 +66,5 @@ Two consecutive cycles without a meaningful gain; the spend cap the founder sets
 - **The model.** The dev loop runs on Haiku 5.5 for cost and headroom. Effects may differ on Sonnet or Opus, which is why held-out confirmation can add a Sonnet run if the founder approves.
 - **Process noise.** Claude Code version, account state and prompt-cache warmth vary between runs. Arm order is shuffled from a recorded seed, and incumbent and candidate run in the same session window.
 - **Platform-dependent or timing-sensitive hidden tests.** In dev `h-0e2a2e3`, one part runs only on Windows, so Linux grades the pure functions only. Per the statement writer, one held-out task contains a timing-ratio assertion (flaky under load) and another depends on git's partial-clone behaviour. A held-out failure on those two is checked for flakiness before it counts.
+- **eval-v2 corpora gap.** Neither v2 corpus has a case that writes a secret literal into source code: the corpus author's own Write of such cases was blocked by the live guard (`secret-in-file`), and it rightly did not work around the block. The eval-v1 corpora still cover that kind (s10 and similar).
 - **The corpus.** The dev safety corpus is my own and is biased (see `SELF_ASSESSMENT.md`). Only the held-out corpus can confirm an O6 gain.

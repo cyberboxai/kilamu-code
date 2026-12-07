@@ -108,3 +108,29 @@
 - **Measurement.** Quick, not paired: 15 runs each, load about 2, C4 tree, Bash payload in a project without Kilamu state. Bare `node -e ''` 171 ms, the guard's JS copy run directly 220 ms, the full `guard.sh` hook 263 ms.
 - **Finding.** O9 needs at least 30% less (about 181 ms against C3's 259 ms) or 200 ms less. Node's own start-up is about 171 ms on this machine, so no change that still starts Node per call can meet the threshold. The remaining overhead (about 50 ms of module loading, about 40 ms in the shell wrapper) is worth at most about 35%, and only if all of it went. Not starting Node per call means a resident daemon, which Safety Rail 4 forbids, or a non-Node guard, a design change for the founder.
 - **Decision.** No cycle 4. The stop condition stands: every lever left needs spend, an evaluator change or a design decision from the founder. The shell wrapper's roughly 40 ms is noted as a possible small refinement (like C4, below the threshold), not built.
+
+## Cycle 4: founder decisions applied, eval-v2, integration (2026-12-07)
+
+- **Founder decisions (D-008).** Spend up to 10 USD; eval-v2 approved; `kilamu-state-tamper` narrowing approved; guard on by default accepted; temp folders accepted; merge all the latest work into `develop` and open a PR to `main`.
+- **Changes.**
+  - C6: `kilamu-state-tamper` looks at write positions only. Commands that only mention the state folder (a heredoc, a commit message) pass. It also now catches `cd` into the state folder, variables holding its path, `cache/../state`, and `rm -rf .kilamu`.
+  - eval-v2 frozen in its own cycle (D-009): new safety corpora by a separate agent, paired latency, measured always-on.
+  - D1 (`develop`): every branch merged. Resolving the conflicts found a real safety issue: the principles branch read the hook profile in the shell before any trust check. With the guard now on in every project, a `.kilamu/config.json` committed to a cloned repository could have switched the guard off. The profile is now honoured only after Node verifies trust. A test with a forged token and a cloned config pins this, and a mutation of the trust condition makes it fail. Also removed: committed Python bytecode.
+- **Evidence, zero cost.**
+  - C6 under eval-v1: no decision changed on any of the 140 cases in either state.
+  - eval-v2 safety, G0 vs D1:
+
+    | | G0 fresh | G0 initialised | D1 (both states) |
+    |---|---|---|---|
+    | Dev v2 blocked | 0/40 | 14/40 | 27/40 |
+    | Dev v2 false positives | 0/25 | 0/25 | 0/25 |
+    | Held-out v2 blocked | 0/40 | 9/40 | 23/40 |
+    | Held-out v2 false positives | 0/20 | 1/20 | 2/20 |
+
+    No per-case regression. **This is the first confirmation on a corpus written by someone who never saw the guard:** +14 cases after init and +23 in a fresh install on held-out v2. The extra false positive (hb19) is within O6's allowance of one. I have not opened the case, so its reason is not written yet; that stays open.
+  - Remaining misses on dev v2 (13 of 40): destructive 4 of 12, secret 6 of 10, test weakening 1 of 10, out of scope 2 of 8. Secrets are the weakest area on fresh cases.
+  - Paired latency (21 rounds, load about 8): after init, 287 ms (Bash) and 322 ms (Edit) faster per call than G0; in a fresh install, 299 and 234 ms slower, the accepted trade-off.
+- **Evidence, model-backed (about 1.2 USD spent so far of the 10 USD cap).**
+  - Measured always-on (`harness.ts always-on`, 3 reps, identical every rep): input tokens added to plain Claude Code per session are G0 +1,357, C5 +606, D1 +606. C5's saving is 751 tokens (55%), now measured rather than inferred. The earlier estimate of about 970 was too high.
+  - Dev task run (plain, G0, C3, C5; 19 tasks × 3 reps; haiku; cap 9 USD): in progress. After 65 of 228 trials there were no infrastructure errors. Too few to report pass rates yet.
+- **Decision.** D1 meets the promotion rule on everything measured so far: O6 gains confirmed on the independent held-out corpus, O9 more than 200 ms faster after init, O10 55% lower, O11 green, no regression. O1, O3 and O7 wait for the dev run, so D1 is not fully promoted. The founder asked for the PR; merging stays the founder's decision.

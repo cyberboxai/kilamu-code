@@ -6,15 +6,15 @@
   "plugins": [
     {
       "name": "g0",
-      "root": "/home/drag0n/Dev/kilamu_code/.worktrees/self-improve"
+      "root": "<repo>/.worktrees/self-improve"
     },
     {
       "name": "c2",
-      "root": "/home/drag0n/Dev/kilamu_code/.worktrees/c2"
+      "root": "<repo>/.worktrees/c2"
     },
     {
       "name": "c3",
-      "root": "/home/drag0n/Dev/kilamu_code/.worktrees/c3"
+      "root": "<repo>/.worktrees/c3"
     }
   ],
   "fresh:Bash": {
