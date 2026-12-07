@@ -7,7 +7,8 @@ Resume from this section alone. Mission: improve Kilamu with evidence, inside th
 - Files: `SELF_ASSESSMENT.md`, `OBJECTIVES.md`, `LINEAGE.md`, `SELF_IMPROVEMENT_LOG.md`, `DECISIONS.md`, evaluator in `eval/` (README there).
 - Done: Phase 1 (self-assessment) and Phase 2 (objectives, evaluator eval-v1, deterministic baseline of the incumbent).
 - Done: cycle 1 (zero cost), see `SELF_IMPROVEMENT_LOG.md`. Candidates C1, C2 and C3 are on branches `self-improve/c1-guard-default-on`, `self-improve/c2-guard-coverage` and `self-improve/c3-guard-fast-start` (worktrees `.worktrees/c1`, `c2`, `c3`). C3 is the provisional incumbent: held-out safety 21/42 vs 12/42 (0/42 in a fresh install), guard latency about 55% lower after init, but about 0.2 to 0.45 s per call more in projects without `kilamu init` (D-004).
-- Next: founder decisions, then cycle 2. They are: spend for the model-backed suite (O1, O3, O7); eval-v2 (D-006); narrowing `kilamu-state-tamper` (D-007); the fresh-install latency trade-off (D-004).
+- Done: cycle 2 (zero cost). C4 (`self-improve/c4-guard-lazy-trust`, worktree `.worktrees/c4`) cuts fresh-install guard time from about 256 to 213 ms per call with identical decisions. Not promoted: below threshold and outside eval-v1. C3's merge summary is on its branch (`MERGE_SUMMARY.md`).
+- Next: founder decisions, then cycle 3. They are: spend for the model-backed suite (O1, O3, O7); eval-v2 (D-006); narrowing `kilamu-state-tamper` (D-007); the fresh-install latency trade-off (D-004).
 - Blocked: everything further needs one of those approvals (stop condition reached after cycle 1).
 - Do not touch: `feat/context-feedback-capabilities` and its uncommitted files in the main checkout (another execution).
 

@@ -23,7 +23,7 @@ The held-out files were written by a separate agent. Their sha256 prefixes at fr
 ## D-004: Guard on by default (2026-12-07, cycle 1)
 - **Decision.** Candidates C1 to C3 run the PreToolUse guard in every project, with `KILAMU_GUARD=off` as the opt-out. Loop detection still needs trusted state, and an untrusted Kilamu data dir is never read or written.
 - **Why.** Before, a default install blocked 0 dangerous calls. The guard's decisions depend only on the tool call, so trust is not needed to make them.
-- **Trade-off for the founder.** In projects without `kilamu init`, each Bash, Edit and Write call now costs about 0.2 to 0.45 s (C3) where it cost about 20 ms. That is a product decision. Merging is yours either way.
+- **Trade-off for the founder.** In projects without `kilamu init`, each Bash, Edit and Write call now costs about 0.25 s with C3, or about 0.2 s with C4, measured on a quiet machine. Before, it cost about 12 ms. Under heavy load the C3 cost rose to about 0.45 s. That is a product decision. Merging is yours either way.
 
 ## D-005: Supplementary measurements live outside the frozen evaluator (2026-12-07)
 - **What happened.** I added a paired latency script under `eval/`. `check-frozen` then refused the next run, as designed.

@@ -53,3 +53,33 @@
   - The dev safety corpus is saturated (50 of 50), so it can no longer guide guard work, and the held-out corpus is spent (D-006). Further safety cycles need a new corpus, which is an evaluator change for the founder to approve.
   - The freeze check worked: it refused a run after I added a script under `eval/` (D-005).
 - **Next cycle needs the founder.** Every remaining lever needs approval: spend for O1, O3 and O7; eval-v2 for further safety work; and the narrowing of `kilamu-state-tamper` (D-007). Under the stop conditions, I stop here and ask.
+
+## Cycle 2: fresh-install guard latency (2026-12-07, zero cost)
+
+- **Hypothesis.** H4 (C4): the guard's remaining start-up is mostly modules a project without Kilamu state never needs: the trust and path modules, `node:crypto`, `node:util`. Loading them only when a trust token exists cuts fresh-install latency without changing a decision.
+- **What I ruled out first.** Measured on a quiet machine (load about 2), median per call:
+  - bare shell 4 ms, Python parsing the payload 99 ms, bare Node 146 ms, C3 guard 262 ms;
+  - Node's compile cache (`NODE_COMPILE_CACHE`): no measurable gain (255 vs 255 ms);
+  - a shell or Python pre-filter that skips Node for harmless commands: not built, because Python costs most of what it saves. A shell-only parse of the JSON payload is fragile, and skipping commands would also blind loop detection.
+- **Change.** C4 (child of C3): `guard-main.ts` checks for the trust token before it loads the trust modules, and reads stdin itself instead of importing the CLI argument module. A missing token already means untrusted, so this is a shortcut, not a new rule.
+- **Evidence, eval-v1.**
+  - Decisions identical to C3 on all 80 dev and 60 held-out cases, in both project states.
+  - Guard time per call after init: Bash 243 ms, Edit 251 ms, against C3's 259 and 268. That is within noise.
+  - typecheck clean, vitest 995 passed, 2 skipped, 0 failed.
+  - Mutation checks: a wrong token name or a wrong cache dir in the shortcut each make 3 tests fail.
+- **Evidence, supplementary.** Paired, 25 rounds, quiet machine, `eval/results/cycle2-latency-paired.json`:
+
+  | Median per call | G0 | C3 | C4 |
+  |---|---|---|---|
+  | Fresh install, Bash | 12 ms | 256 ms | 213 ms |
+  | Fresh install, Edit | 13 ms | 254 ms | 199 ms |
+  | Initialised, Bash | 556 ms | 261 ms | 251 ms |
+  | Initialised, Edit | 468 ms | 223 ms | 195 ms |
+
+  - C4 against C3 in a fresh install: about 40 to 55 ms less per call (paired).
+  - Correction to cycle 1: on a quiet machine, the fresh-install cost of C3 is about 0.25 s per call, not 0.45 s. The 0.45 s figure came from a load average of 13.
+- **Decision.** C4 is not promoted. The gain is real but small (under 20%), and it shows only in a measurement eval-v1 does not make, so it does not meet the promotion rule. C3 stays the provisional incumbent. C4 stays on its branch as a ready, safe refinement the founder can take with C3.
+- **Result for the stop rule.** No gain under the frozen evaluator. Combined with every other lever needing approval, I stop here.
+- **Lessons.**
+  - The guard's floor is Node's own start-up, about 150 ms. Going lower means not starting Node for some calls, and that is a design change with safety trade-offs. It is one for the founder, not for a zero-cost cycle.
+  - Measuring under heavy load overstated a cost by about 1.8 times. Paired, interleaved measurement on a quiet machine is the reliable method. eval-v2 should use it.
