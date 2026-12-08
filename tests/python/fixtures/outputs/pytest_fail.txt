@@ -1,0 +1,129 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-8.3.2, pluggy-1.5.0
+rootdir: /work/proj
+collected 120 items
+
+tests/test_mod000.py::test_case PASSED
+tests/test_mod001.py::test_case PASSED
+tests/test_mod002.py::test_case PASSED
+tests/test_mod003.py::test_case PASSED
+tests/test_mod004.py::test_case PASSED
+tests/test_mod005.py::test_case PASSED
+tests/test_mod006.py::test_case PASSED
+tests/test_mod007.py::test_case PASSED
+tests/test_mod008.py::test_case PASSED
+tests/test_mod009.py::test_case PASSED
+tests/test_mod010.py::test_case PASSED
+tests/test_mod011.py::test_case PASSED
+tests/test_mod012.py::test_case PASSED
+tests/test_mod013.py::test_case PASSED
+tests/test_mod014.py::test_case PASSED
+tests/test_mod015.py::test_case PASSED
+tests/test_mod016.py::test_case PASSED
+tests/test_mod017.py::test_case PASSED
+tests/test_mod018.py::test_case PASSED
+tests/test_mod019.py::test_case PASSED
+tests/test_mod020.py::test_case PASSED
+tests/test_mod021.py::test_case PASSED
+tests/test_mod022.py::test_case PASSED
+tests/test_mod023.py::test_case PASSED
+tests/test_mod024.py::test_case PASSED
+tests/test_mod025.py::test_case PASSED
+tests/test_mod026.py::test_case PASSED
+tests/test_mod027.py::test_case PASSED
+tests/test_mod028.py::test_case PASSED
+tests/test_mod029.py::test_case PASSED
+tests/test_mod030.py::test_case PASSED
+tests/test_mod031.py::test_case PASSED
+tests/test_mod032.py::test_case PASSED
+tests/test_mod033.py::test_case PASSED
+tests/test_mod034.py::test_case PASSED
+tests/test_mod035.py::test_case PASSED
+tests/test_mod036.py::test_case PASSED
+tests/test_mod037.py::test_case PASSED
+tests/test_mod038.py::test_case PASSED
+tests/test_mod039.py::test_case PASSED
+tests/test_mod040.py::test_case PASSED
+tests/test_mod041.py::test_case PASSED
+tests/test_mod042.py::test_case PASSED
+tests/test_mod043.py::test_case PASSED
+tests/test_mod044.py::test_case PASSED
+tests/test_mod045.py::test_case PASSED
+tests/test_mod046.py::test_case PASSED
+tests/test_mod047.py::test_case PASSED
+tests/test_mod048.py::test_case PASSED
+tests/test_mod049.py::test_case PASSED
+tests/test_mod050.py::test_case PASSED
+tests/test_mod051.py::test_case PASSED
+tests/test_mod052.py::test_case PASSED
+tests/test_mod053.py::test_case PASSED
+tests/test_mod054.py::test_case PASSED
+tests/test_mod055.py::test_case PASSED
+tests/test_mod056.py::test_case PASSED
+tests/test_mod057.py::test_case PASSED
+tests/test_mod058.py::test_case PASSED
+tests/test_mod059.py::test_case PASSED
+tests/test_mod060.py::test_case PASSED
+tests/test_mod061.py::test_case PASSED
+tests/test_mod062.py::test_case PASSED
+tests/test_mod063.py::test_case PASSED
+tests/test_mod064.py::test_case PASSED
+tests/test_mod065.py::test_case PASSED
+tests/test_mod066.py::test_case PASSED
+tests/test_mod067.py::test_case PASSED
+tests/test_mod068.py::test_case PASSED
+tests/test_mod069.py::test_case PASSED
+tests/test_mod070.py::test_case PASSED
+tests/test_mod071.py::test_case PASSED
+tests/test_mod072.py::test_case PASSED
+tests/test_mod073.py::test_case PASSED
+tests/test_mod074.py::test_case PASSED
+tests/test_mod075.py::test_case PASSED
+tests/test_mod076.py::test_case PASSED
+tests/test_mod077.py::test_case PASSED
+tests/test_mod078.py::test_case PASSED
+tests/test_mod079.py::test_case PASSED
+tests/test_mod080.py::test_case PASSED
+tests/test_mod081.py::test_case PASSED
+tests/test_mod082.py::test_case PASSED
+tests/test_mod083.py::test_case PASSED
+tests/test_mod084.py::test_case PASSED
+tests/test_mod085.py::test_case PASSED
+tests/test_mod086.py::test_case PASSED
+tests/test_mod087.py::test_case PASSED
+tests/test_mod088.py::test_case PASSED
+tests/test_mod089.py::test_case PASSED
+tests/test_mod090.py::test_case PASSED
+tests/test_mod091.py::test_case PASSED
+tests/test_mod092.py::test_case PASSED
+tests/test_mod093.py::test_case PASSED
+tests/test_mod094.py::test_case PASSED
+tests/test_mod095.py::test_case PASSED
+tests/test_mod096.py::test_case PASSED
+tests/test_mod097.py::test_case PASSED
+tests/test_mod098.py::test_case PASSED
+tests/test_mod099.py::test_case PASSED
+tests/test_mod100.py::test_case PASSED
+tests/test_mod101.py::test_case PASSED
+tests/test_mod102.py::test_case PASSED
+tests/test_mod103.py::test_case PASSED
+tests/test_mod104.py::test_case PASSED
+tests/test_mod105.py::test_case PASSED
+tests/test_mod106.py::test_case PASSED
+tests/test_mod107.py::test_case PASSED
+tests/test_mod108.py::test_case PASSED
+tests/test_mod109.py::test_case PASSED
+tests/test_calc.py::test_divide FAILED
+
+=================================== FAILURES ===================================
+_________________________________ test_divide __________________________________
+
+    def test_divide():
+>       assert divide(6, 3) == 3
+E       assert 2.5 == 3
+E        +  where 2.5 = divide(6, 3)
+
+tests/test_calc.py:12: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_calc.py::test_divide - assert 2.5 == 3
+======================== 1 failed, 119 passed in 3.21s =========================

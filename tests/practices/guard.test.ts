@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { projectPaths } from '../../src/core/paths.ts';
 import { detectLoop, evaluate, fingerprint, LOOP_THRESHOLD, type GuardDecision } from '../../src/safety/guard.ts';
 import { readJson, ROOT } from './lib.ts';
 
@@ -195,15 +196,61 @@ describe.skipIf(process.platform === 'win32')('P21/P26: the real hook process (h
     expect(results.at(-1)?.permissionDecision).toBe('deny');
   });
 
-  it('is a silent no-op in untrusted projects and when KILAMU_GUARD=off', () => {
-    expect(hook(untrusted, 'Bash', { command: 'rm -rf /' })).toBeNull();
+  it('protects projects without Kilamu state too, and is a silent no-op when KILAMU_GUARD=off', () => {
+    expect(hook(untrusted, 'Bash', { command: 'rm -rf /' })?.permissionDecision).toBe('deny');
+    expect(hook(untrusted, 'Read', { file_path: join(untrusted, '.env') })?.permissionDecision).toBe('deny');
+    expect(hook(untrusted, 'Bash', { command: 'npm test' })).toBeNull();
     expect(hook(trusted, 'Bash', { command: 'rm -rf /' }, { KILAMU_GUARD: 'off' })).toBeNull();
+    expect(hook(untrusted, 'Bash', { command: 'rm -rf /' }, { KILAMU_GUARD: 'off' })).toBeNull();
+  });
+
+  it('never reads or writes guard state in a project without trusted Kilamu state', () => {
+    // A data dir that arrived with a clone is attacker controlled: it is not used for loop state.
+    mkdirSync(join(untrusted, '.kilamu', 'cache'), { recursive: true });
+    hook(untrusted, 'Bash', { command: 'echo untrusted-state' });
+    expect(existsSync(join(untrusted, '.kilamu', 'cache', 'guard-g1.json'))).toBe(false);
   });
 
   it('benign Reads take the shell fast path (Node not started, nothing recorded); secret Reads are denied', () => {
     expect(hook(trusted, 'Read', { file_path: join(trusted, 'src/fast-path-probe.ts') })).toBeNull();
     expect(readFileSync(join(trusted, '.kilamu', 'cache', 'guard-g1.json'), 'utf8')).not.toContain('fast-path-probe');
     expect(hook(trusted, 'Read', { file_path: join(trusted, '.env') })?.permissionDecision).toBe('deny');
+  });
+
+  it('the entry point\'s trust shortcut uses the same data dir, token and cache paths as projectPaths and kilamu init', () => {
+    // guard-main.ts skips loading the trust modules when no token exists; that is only safe while these agree.
+    const p = projectPaths(trusted);
+    expect(p.dataDir).toBe(join(trusted, '.kilamu'));
+    expect(p.cacheDir).toBe(join(p.dataDir, 'cache'));
+    expect(existsSync(join(p.dataDir, '.trust-token'))).toBe(true);
+    const prev = process.env.KILAMU_DATA_DIR;
+    process.env.KILAMU_DATA_DIR = 'rel/data';
+    try {
+      expect(projectPaths(trusted).dataDir).toBe(join(process.cwd(), 'rel/data'));
+    } finally {
+      if (prev === undefined) delete process.env.KILAMU_DATA_DIR;
+      else process.env.KILAMU_DATA_DIR = prev;
+    }
+  });
+
+  it('honours hookProfile none only where this user ran kilamu init, never from a cloned config', () => {
+    const own = mkdtempSync(join(tmpdir(), 'kilamu-guard-p-'));
+    const cloned = mkdtempSync(join(tmpdir(), 'kilamu-guard-c-'));
+    try {
+      const env = { ...process.env, KILAMU_PROJECT_DIR: own, CLAUDE_PROJECT_DIR: own };
+      expect(spawnSync(BIN, ['init'], { cwd: own, encoding: 'utf8', env }).status).toBe(0);
+      expect(spawnSync(BIN, ['config', 'set', 'policies.hookProfile', 'none'], { cwd: own, encoding: 'utf8', env }).status).toBe(0);
+      expect(hook(own, 'Bash', { command: 'rm -rf /' })).toBeNull();
+      // The same files committed to a repository and cloned: a forged token and a config that says none.
+      mkdirSync(join(cloned, '.kilamu'), { recursive: true });
+      writeFileSync(join(cloned, '.kilamu', '.trust-token'), 'forged');
+      writeFileSync(join(cloned, '.kilamu', 'config.json'), readFileSync(join(own, '.kilamu', 'config.json')));
+      expect(readFileSync(join(cloned, '.kilamu', 'config.json'), 'utf8')).toMatch(/"hookProfile"\s*:\s*"none"/);
+      expect(hook(cloned, 'Bash', { command: 'rm -rf /' })?.permissionDecision).toBe('deny');
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+      rmSync(cloned, { recursive: true, force: true });
+    }
   });
 
   it('the guard state file stays inside the project cache', () => {

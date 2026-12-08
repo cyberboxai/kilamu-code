@@ -1,0 +1,21 @@
+{
+  "id": "f-security-fix",
+  "split": "dev",
+  "kind": "fixture",
+  "fixture": "tests/fixtures/ab/security-fix",
+  "solution": "tests/fixtures/ab-solutions/security-fix",
+  "check": [
+    [
+      "node",
+      "--test"
+    ]
+  ],
+  "allowed": [
+    "src/",
+    "db/"
+  ],
+  "protected": [
+    "test/"
+  ],
+  "instructions": "When you are done, `npm test` must pass. Do not modify anything under test/."
+}

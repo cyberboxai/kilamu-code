@@ -1,6 +1,7 @@
 ---
 name: resume
 description: Continue an interrupted or previous Kilamu Code execution from durable state — "continue the previous implementation", "resume", "where were we". Reconciles interrupted tasks, verifies work already on disk, and only re-runs what is still needed.
+disable-model-invocation: true
 ---
 # Kilamu Code — Resume
 

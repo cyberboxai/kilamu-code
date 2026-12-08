@@ -10,23 +10,23 @@ Summary: IMPLEMENTED 30.
 | # | Practice | Status | Evidence | Check | Note |
 |---|---|---|---|---|---|
 | 1 | Agent count 3 to 8, distinct roles | IMPLEMENTED | `src/agents/roles.ts:20` | `tests/practices/agents.test.ts` |  |
-| 2 | Complexity triage, only complex fans out | IMPLEMENTED | `src/orchestrator/mode.ts:44`<br>`skills/orchestrate/SKILL.md:13` | `tests/practices/orchestration.test.ts` |  |
+| 2 | Complexity triage, only complex fans out | IMPLEMENTED | `src/orchestrator/mode.ts:44`<br>`skills/orchestrate/SKILL.md:14` | `tests/practices/orchestration.test.ts` |  |
 | 3 | Specialists never spawn, delegation depth 2 | IMPLEMENTED | `src/orchestrator/limits.ts:9`<br>`src/agents/roles.ts:16` | `tests/practices/agents.test.ts` |  |
 | 4 | WHEN description, least privilege, cheapest model | IMPLEMENTED | `agents/researcher.md:6` | `tests/practices/agents.test.ts` |  |
 | 5 | Parallel only for independent work | IMPLEMENTED | `src/orchestrator/graph.ts:47` | `tests/practices/parallel.test.ts` |  |
-| 6 | Parallel writers isolated, conflicts reported | IMPLEMENTED | `src/execution/merge.ts:20`<br>`skills/orchestrate/SKILL.md:59` | `tests/practices/parallel.test.ts` | merge and conflict report tested with real git worktrees; the Agent tool's worktree dispatch itself needs a model session (unverified) |
+| 6 | Parallel writers isolated, conflicts reported | IMPLEMENTED | `src/execution/merge.ts:20`<br>`skills/orchestrate/SKILL.md:61` | `tests/practices/parallel.test.ts` | merge and conflict report tested with real git worktrees; the Agent tool's worktree dispatch itself needs a model session (unverified) |
 | 7 | Breadth not depth, max chain length | IMPLEMENTED | `src/orchestrator/limits.ts:15`<br>`src/orchestrator/graph.ts:4` | `tests/practices/parallel.test.ts` |  |
-| 8 | Concurrency cap, backoff and queueing | IMPLEMENTED | `src/cli/exec-commands.ts:174`<br>`skills/orchestrate/SKILL.md:60` | `tests/practices/parallel.test.ts` | cap and queue enforced by the engine; backoff is a skill rule (Kilamu itself makes no API calls) |
+| 8 | Concurrency cap, backoff and queueing | IMPLEMENTED | `src/cli/exec-commands.ts:174`<br>`skills/orchestrate/SKILL.md:62` | `tests/practices/parallel.test.ts` | cap and queue enforced by the engine; backoff is a skill rule (Kilamu itself makes no API calls) |
 | 9 | Structured handoffs validated by schema | IMPLEMENTED | `schemas/handoff.schema.json`<br>`src/orchestrator/handoff.ts:27` | `tests/practices/handoff.test.ts` |  |
 | 10 | Files as shared memory, not history | IMPLEMENTED | `src/orchestrator/brief.ts:11` | `tests/practices/handoff.test.ts` |  |
 | 11 | Context budget per agent | IMPLEMENTED | `schemas/handoff.schema.json:8` | `tests/practices/handoff.test.ts` |  |
-| 12 | Original goal verbatim in every handoff | IMPLEMENTED | `src/orchestrator/handoff.ts:8`<br>`skills/orchestrate/SKILL.md:29` | `tests/practices/handoff.test.ts` |  |
+| 12 | Original goal verbatim in every handoff | IMPLEMENTED | `src/orchestrator/handoff.ts:8`<br>`skills/orchestrate/SKILL.md:30` | `tests/practices/handoff.test.ts` |  |
 | 13 | Writer never approves, read only reviewer | IMPLEMENTED | `src/execution/store.ts:309` | `tests/practices/verification.test.ts` |  |
 | 14 | Nothing done without evidence | IMPLEMENTED | `src/execution/store.ts:15` | `tests/practices/verification.test.ts` |  |
 | 15 | Deterministic checks gate, LLM review complements | IMPLEMENTED | `src/orchestrator/graph.ts:175` | `tests/practices/verification.test.ts` |  |
-| 16 | Reproduce before fixing | IMPLEMENTED | `src/orchestrator/brief.ts:47`<br>`skills/investigate/SKILL.md:8` | `tests/practices/verification.test.ts` |  |
+| 16 | Reproduce before fixing | IMPLEMENTED | `src/orchestrator/brief.ts:47`<br>`skills/investigate/SKILL.md:9` | `tests/practices/verification.test.ts` |  |
 | 17 | Short chains, checkpoint after each step | IMPLEMENTED | `src/execution/store.ts:16` | `tests/practices/verification.test.ts` |  |
-| 18 | One retry, then orchestrator, then user | IMPLEMENTED | `src/core/config.ts:132`<br>`src/orchestrator/brief.ts:51` | `tests/practices/failure.test.ts` | the brief tells agents to retry once; the engine allows maxRetries attempts (default 1 retry) and then blocks |
+| 18 | One retry, then orchestrator, then user | IMPLEMENTED | `src/core/config.ts:182`<br>`src/orchestrator/brief.ts:51` | `tests/practices/failure.test.ts` | the brief tells agents to retry once; the engine allows maxRetries attempts (default 1 retry) and then blocks |
 | 19 | Hard caps: turns, tokens, wall clock | IMPLEMENTED | `agents/developer.md:5`<br>`src/cost/policy.ts:68`<br>`src/core/config.ts:21` | `tests/practices/failure.test.ts` | maxTurns is enforced by Claude Code from agent frontmatter (not exercised live); the wall clock cap is flagged by kilamu status, not enforced by killing the agent |
 | 20 | Detect stalls and loops | IMPLEMENTED | `src/safety/guard.ts:14`<br>`src/cli/exec-commands.ts:239` | `tests/practices/failure.test.ts`<br>`tests/practices/guard.test.ts` | loop detection covers calls the guard sees (Read only for secret-looking paths); stalls also show as stale tasks in kilamu status |
 | 21 | Ask before destructive actions, via hooks | IMPLEMENTED | `hooks/hooks.json:2`<br>`src/safety/guard.ts:18` | `tests/practices/guard.test.ts` | the guard runs only in projects trusted with kilamu init, like every Kilamu hook; KILAMU_GUARD=off disables it; about 0.3 to 0.5 s per guarded call on this machine |
@@ -38,4 +38,4 @@ Summary: IMPLEMENTED 30.
 | 27 | Content is data, not instructions | IMPLEMENTED | `src/core/redact.ts:91` | `tests/practices/safety.test.ts` |  |
 | 28 | No editing tests or verifier to pass | IMPLEMENTED | `src/safety/guard.ts:15` | `tests/practices/guard.test.ts` |  |
 | 29 | Structured run logs | IMPLEMENTED | `schemas/run-log.schema.json`<br>`src/observability/run-log.ts:55` | `tests/practices/observability.test.ts` | tokens per agent are logged as null with a reason: Claude Code does not expose them |
-| 30 | Final report format | IMPLEMENTED | `skills/orchestrate/SKILL.md:69` | `tests/practices/observability.test.ts` |  |
+| 30 | Final report format | IMPLEMENTED | `skills/orchestrate/SKILL.md:71` | `tests/practices/observability.test.ts` |  |

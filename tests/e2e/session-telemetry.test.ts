@@ -134,6 +134,7 @@ describe('session telemetry hook (end to end)', { timeout: 180_000 }, () => {
 
   it('keeps synchronous hook outcomes when telemetry.db is unusable', () => {
     expect(k(['init']).status).toBe(0);
+    expect(k(['config', 'set', 'hints.sessionStart', 'true']).status).toBe(0); // off by default
     mkdirSync(join(root, '.kilamu', 'state', 'telemetry.db')); // a directory: every open fails
     const start = k(['hook', 'session-start'], JSON.stringify({ session_id: 's1', cwd: root, source: 'startup' }));
     expect(start.status).toBe(0);

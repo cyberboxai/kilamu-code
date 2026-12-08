@@ -2,6 +2,7 @@
 name: review
 description: Review code or a change with Kilamu Code — correctness, security and verification evidence ("review the application's security", "review my changes", "audit this module"). Uses read-only specialist reviewers in parallel only when the scope justifies it.
 argument-hint: "[scope: path, diff, or 'security']"
+disable-model-invocation: true
 ---
 # Kilamu Code — Review
 

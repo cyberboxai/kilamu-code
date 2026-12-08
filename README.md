@@ -129,7 +129,7 @@ Sources for every field: [docs/STATUSLINE_DATA_SOURCES.md](docs/STATUSLINE_DATA_
 [14:43:55] [SKILL] kilamu-code:orchestrate completed
 ```
 
-At session start Kilamu sends a one-line banner through Claude Code's hook `systemMessage` (`kilamu hud verbosity quiet` silences it, except for recovery notices). Ask in plain language too: the `/kilamu-code:hud` skill handles "show the Kilamu dashboard", "show active agents", "switch the HUD to minimal".
+At session start Kilamu sends a one-line banner through Claude Code's hook `systemMessage` (`kilamu hud verbosity quiet` silences it, except for recovery notices). `/kilamu-code:hud <request>` takes plain language too: "show the Kilamu dashboard", "show active agents", "switch the HUD to minimal".
 
 **Configuration.** `hud.*` and `terminal.*` settings, per project (`kilamu config set hud.preset full`) or for every project in `~/.config/kilamu-code/config.json`. See [docs/HUD.md](docs/HUD.md) and [docs/VERBOSITY_CONFIGURATION.md](docs/VERBOSITY_CONFIGURATION.md).
 
@@ -139,15 +139,15 @@ At session start Kilamu sends a one-line banner through Claude Code's hook `syst
 
 ## Use
 
-Talk to Claude normally. The plugin's skills handle routing:
+Talk to Claude normally; the safety guard works without any command. Start a Kilamu workflow yourself when you want one:
 
-- "Implement JWT authentication with refresh tokens, migrations and tests" → **orchestrate**
-- "Explain how this codebase handles payments" / "What is affected if I change `customer_id`?" → **understand-codebase**
-- "Investigate why the checkout test fails" → **investigate**
-- "Review the application's security" → **review**
-- "Continue the previous implementation" → **resume**
+- `/kilamu-code:orchestrate Implement JWT authentication with refresh tokens, migrations and tests`
+- `/kilamu-code:understand-codebase What is affected if I change customer_id?`
+- `/kilamu-code:investigate Why does the checkout test fail?`
+- `/kilamu-code:review security`
+- `/kilamu-code:resume`
 
-Every skill can also be called explicitly, for example `/kilamu-code:orchestrate <objective>`. The `kilamu` CLI is on Claude's Bash PATH while the plugin is enabled, and you can run it yourself. Use `kilamu help`, and add `--json` to any command for machine-readable output.
+Skills are user-invoked only: Claude does not start them on its own, so their descriptions cost no context in sessions that do not use them. In a 70-trial benchmark the model never chose a Kilamu skill on its own (0 of 35 sessions). `kilamu config set hints.sessionStart true` lets Claude suggest these commands to you. The `kilamu` CLI is on Claude's Bash PATH while the plugin is enabled, and you can run it yourself. Use `kilamu help`, and add `--json` to any command for machine-readable output.
 
 ```text
 kilamu status            current execution, task states, budget

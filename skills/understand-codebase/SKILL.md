@@ -2,6 +2,7 @@
 name: understand-codebase
 description: Build and query a local index of the repository with Kilamu Code to explain architecture, find where things live, or trace cross-layer impact ("understand this codebase", "explain the architecture", "how does auth work", "what is affected if I change customer_id") without reading every file.
 argument-hint: "[question or area]"
+disable-model-invocation: true
 ---
 # Kilamu Code — Understand the codebase
 

@@ -3,6 +3,7 @@ name: orchestrate
 description: Plan, execute and verify a multi-step engineering objective with Kilamu Code — features spanning several files or layers, refactors, migrations, system builds ("build this feature", "implement X with tests", "refactor Y"). Chooses single-agent, subagent or agent-team execution, tracks durable task state, and only reports work as done when `kilamu verify` proves it. Not for one-line fixes or questions.
 when_to_use: The user asks for engineering work with two or more distinct deliverables, cross-module changes, or explicitly wants tracked, verified progress.
 argument-hint: "<objective in natural language>"
+disable-model-invocation: true
 ---
 # Kilamu Code — Orchestrate
 
@@ -17,7 +18,7 @@ Optimise for **verified engineering output per token**. You decompose the work, 
 
 ## 1. Orient cheaply
 1. `kilamu status` — if an ACTIVE execution matches this objective, use the `resume` skill instead of re-planning.
-2. `kilamu index` (incremental; fast after the first run), then `kilamu context "<objective>" --budget 6000`. Read only what the pack points to.
+2. `kilamu index` (incremental; fast after the first run), then `kilamu context "<objective>" --budget 6000`. Read only what the pack points to; before reading many files, ask `kilamu-map who-imports|tests-for|symbols <file>`.
 3. `kilamu memory search "<keywords>"` — reuse VERIFIED knowledge; treat UNVERIFIED items as hints.
 4. `kilamu checks` lists the project's detected build/test/lint commands — use them in acceptance criteria.
 
@@ -54,6 +55,7 @@ Write `.kilamu/cache/plan.json`:
 Loop until `kilamu next` reports nothing ready:
 - `kilamu next --json` returns ready tasks with a brief: `agentType`, `model`, `teammateName`, `prompt`.
 If more than one execution is ACTIVE, every command needs `--exec <id>` (briefs already include it). Whoever does a task also submits it and runs `kilamu verify` (the engine decides, not the agent). `kilamu verify` on an already-VERIFIED task is a harmless no-op, so the lead can always re-check with `kilamu status`.
+- Run noisy commands (tests, builds, installs) as `kilamu-run <cmd>`: it keeps errors and saves the full log.
 - **SINGLE** — for each task: `kilamu task start <id>` → implement → `kilamu task submit <id> --summary "…"` → `kilamu verify <id>`.
 - **SUBAGENT** — `kilamu task start <id> --owner <agentType>` for each ready task, then launch them **in one message** with the Agent tool: one Agent call per task, `subagent_type` = brief.agentType, `model` = brief.model, `prompt` = brief.prompt. The brief tells each agent to submit and verify. You coordinate: do not implement a task whose brief names an agentType yourself. When they return, `kilamu status`; verify any task still VERIFYING. Only a brief with `agentType: null` (role `lead`) is yours to do in the main session.
 - **Writer isolation.** By default parallel writers share the tree with disjoint owned files (the planner serialises overlaps). For branch isolation, pass `isolation: "worktree"` on each writer's Agent call and tell it to commit and submit, not verify; then `kilamu merge <branch>...` merges each with `--no-ff`, aborts and reports any conflict (never overwrites), and you verify in the main tree.

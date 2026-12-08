@@ -1,0 +1,7 @@
+The knowledge graph extractors still mishandle several ORM patterns:
+
+1. Ruby (src/knowledge/extractors/ruby.ts): a left shift such as `READ = 1<<READ_BIT`, or a string like `"<<EOS"` with no terminator line, is taken as a heredoc opener and the rest of the file vanishes from the index. Lowercase heredoc ids (`<<~sql` closed by `sql`) are not recognised, so a `def` inside one becomes a phantom method.
+2. Ruby: a one-line class with a trailing semicolon, `class A < StandardError; end;`, is treated as still open, and every later definition is nested inside it.
+3. Ruby inflection matches irregular nouns only as whole words. `tableize('Woman')`, `tableize('Salesperson')` and `tableize('Chairman')` should give `women`, `salespeople` and `chairmen`, and `singularize('salespeople')` should give `salesperson`.
+4. TypeORM (typescript.ts): `@ManyToOne(() => Models.Team)` targets a table named after the namespace instead of `team`. The default join column must follow TypeORM's camelCase naming: relation `author` with `referencedColumnName: 'user_uuid'` should give column `authoruseruuid` (graph names are lowercase), not `authoruser_uuid`. The legacy embedded form `@Column(type => Address)` must be skipped like `@Column(() => Address)`.
+5. Prisma (prisma.ts): a relation to a model defined in another file is emitted at foreign key confidence, although that model's `@@map` is not visible. It should use the ORM confidence (0.6) instead.

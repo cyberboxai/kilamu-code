@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Kilamu Code: single zero cost check entry point. No model calls, no network:
-# typecheck, the full vitest suite (unit, integration, e2e, practice checks), then the
-# practice conformance report. Pass --final to also require a final status for every practice.
+# typecheck, the full vitest suite (unit, integration, e2e, practice checks), the Python
+# capability tests (stdlib unittest), then the practice conformance report. Pass --final to also require a final status for every practice.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -17,5 +17,7 @@ fi
 npm run --silent typecheck
 # shellcheck disable=SC2086
 npx vitest run $EXCLUDE
+python3 -m unittest discover -s tests/python -t .
 python3 -I scripts/check_practices.py --check ${1:-}
+python3 -I scripts/check_notices.py
 echo "check_all: OK"
