@@ -12,7 +12,8 @@ Resume from this section alone. Mission: improve Kilamu with evidence, inside th
 - Done: cycle 4. Founder decisions recorded (D-008). C6 narrows the state rule. eval-v2 frozen (D-009). `develop` (worktree `.worktrees/develop`) integrates everything (D1), with a PR to `main` for the founder. Safety on the independent held-out v2 corpus: 23/40 vs G0 9/40 initialised and 0/40 fresh. Always-on measured: +606 tokens vs G0 +1,357. C5's saving is measured (751 tokens), replacing the inference above.
 - Done: model-backed dev run (223 trials, 6.89 USD; about 8.1 of the 10 USD approval used). No arm beats plain Claude Code with a CI excluding 0. C3 vs G0: no change. C5 vs G0: task success −3.5 points [−10.5, 0.0], missing the −10 margin by 0.5 (D-010). Held-out model run not done: the remaining budget could not settle it.
 - Stopped: spend stop condition reached.
-- Next (founder): decide on C5 in PR #26 (merge as is, revert C5 from `develop`, or approve 5 to 7 USD to settle it; D-010). Merging `develop` into `main` is the founder's decision.
+- Done: the founder merged PR #26 into `main` with C5 as is (D-011, merge commit fe7bb91).
+- Next: nothing in scope until a new spend approval. Open items: C5's task-success question, hb19's reason, secret-literal-in-source corpus cases, the duplicate loop locks and hook profiles.
 - Blocked: further model runs need a new spend approval.
 - Do not touch: `feat/context-feedback-capabilities` and its uncommitted files in the main checkout (another execution).
 
