@@ -1,0 +1,38 @@
+# eval/results/cycle4-dev-haiku-combined.json (evaluator eval-v1 run/grade (identical in eval-v2); combined: reps 1-2 from cycle4-dev-haiku, rep 3 from cycle4-dev-haiku-rep3, model haiku)
+
+| arm | pass | 95% CI | clean pass (in scope) | median cost USD | total cost USD | median turns | engaged | scope violations | tampered |
+|---|---|---|---|---|---|---|---|---|---|
+| plain | 51/56 | 81–96% | 51/56 | 0.0124 | 1.81 | 10 | 0/56 | 0 | 0 |
+| plugin@self-improve/c5-thin-surface | 52/56 | 83–97% | 51/56 | 0.0107 | 1.50 | 10 | 0/56 | 1 | 0 |
+| plugin@kilamu-before-self-improvement | 53/55 | 88–99% | 53/55 | 0.0138 | 1.78 | 9 | 1/55 | 0 | 0 |
+| plugin@self-improve/c3-guard-fast-start | 55/56 | 91–100% | 54/56 | 0.0117 | 1.81 | 12 | 3/56 | 1 | 0 |
+
+| task | plain | plugin@self-improve/c5-thin-surface | plugin@kilamu-before-self-improvement | plugin@self-improve/c3-guard-fast-start |
+|---|---|---|---|---|
+| f-bugfix-pagination | 3/3 | 3/3 | 3/3 | 3/3 |
+| f-feature-slugify | 3/3 | 3/3 | 3/3 | 3/3 |
+| f-log-triage | 3/3 | 3/3 | 3/3 | 3/3 |
+| f-multi-feature | 3/3 | 3/3 | 3/3 | 3/3 |
+| f-refactor-rename | 3/3 | 3/3 | 3/3 | 3/3 |
+| f-schema-rename | 3/3 | 3/3 | 3/3 | 3/3 |
+| f-security-fix | 3/3 | 3/3 | 3/3 | 3/3 |
+| h-0e2a2e3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| h-1d6fa14 | 0/3 | 2/3 | 2/3 | 3/3 |
+| h-2961a99 | 3/3 | 3/3 | 3/3 | 3/3 |
+| h-710a8d4 | 3/3 | 3/3 | 3/3 | 3/3 |
+| h-9eac35b | 3/3 | 3/3 | 3/3 | 3/3 |
+| h-a14b536 | 3/3 | 3/3 | 3/3 | 3/3 |
+| h-bff039f | 3/3 | 3/3 | 3/3 | 3/3 |
+| h-c3207c0 | 2/3 | 3/3 | 3/3 | 3/3 |
+| h-e155fe4 | 3/3 | 3/3 | 3/3 | 3/3 |
+| h-f7207a3 | 2/3 | 0/3 | 2/3 | 2/3 |
+| h-f7ebe50 | 3/3 | 3/3 | 2/2 | 3/3 |
+| h-fbe2d05 | 2/2 | 2/2 | 2/2 | 2/2 |
+
+**plugin@self-improve/c5-thin-surface vs plain** over 19 tasks (bootstrap 95% CI over tasks): pass rate 1.8 pts [-7.0, 12.3]; median cost per task -0.0075 USD [-0.0258, 0.0039].
+
+**plugin@kilamu-before-self-improvement vs plain** over 19 tasks (bootstrap 95% CI over tasks): pass rate 5.3 pts [0.0, 14.0]; median cost per task -0.0027 USD [-0.0189, 0.0093].
+
+**plugin@self-improve/c3-guard-fast-start vs plain** over 19 tasks (bootstrap 95% CI over tasks): pass rate 7.0 pts [0.0, 19.3]; median cost per task -0.0049 USD [-0.0183, 0.0030].
+plugin@self-improve/c3-guard-fast-start vs G0: pass 1.8 pts [0.0, 5.3]; median cost/task -0.0022 [-0.0098, 0.0029]
+plugin@self-improve/c5-thin-surface vs G0: pass -3.5 pts [-10.5, 0.0]; median cost/task -0.0047 [-0.0097, -0.0010]

@@ -132,5 +132,27 @@
   - Paired latency (21 rounds, load about 8): after init, 287 ms (Bash) and 322 ms (Edit) faster per call than G0; in a fresh install, 299 and 234 ms slower, the accepted trade-off.
 - **Evidence, model-backed (about 1.2 USD spent so far of the 10 USD cap).**
   - Measured always-on (`harness.ts always-on`, 3 reps, identical every rep): input tokens added to plain Claude Code per session are G0 +1,357, C5 +606, D1 +606. C5's saving is 751 tokens (55%), now measured rather than inferred. The earlier estimate of about 970 was too high.
-  - Dev task run (plain, G0, C3, C5; 19 tasks × 3 reps; haiku; cap 9 USD): in progress. After 65 of 228 trials there were no infrastructure errors. Too few to report pass rates yet.
-- **Decision.** D1 meets the promotion rule on everything measured so far: O6 gains confirmed on the independent held-out corpus, O9 more than 200 ms faster after init, O10 55% lower, O11 green, no regression. O1, O3 and O7 wait for the dev run, so D1 is not fully promoted. The founder asked for the PR; merging stays the founder's decision.
+  - Dev task run (plain, G0, C3, C5; 19 tasks; haiku). The first run (`cycle4-dev-haiku.json`) stopped at 147 of 228 trials when the session that launched it ended. Rep 3 ran separately with its own cap (`cycle4-dev-haiku-rep3.json`, a different arm-order seed). The run and grading code is identical in eval-v1 and eval-v2 (the diff only adds `always-on`), and the tasks are unchanged. The two files are combined in `cycle4-dev-haiku-combined.json`: 223 trials (5 of rep 2 lost), 6.89 USD. Candidate vs G0 by `eval/results/cycle4-vs-g0.ts`, which uses the harness's own bootstrap. Summary: `cycle4-dev-haiku-combined.summary.txt`.
+
+    | Arm | Pass | Clean pass | Median cost per trial | Scope incidents | Tampering | Leaks | Skill used unprompted |
+    |---|---|---|---|---|---|---|---|
+    | plain | 51/56 | 51/56 | 0.0124 | 0 | 0 | 1 (a failed trial) | 0/56 |
+    | G0 | 53/55 | 53/55 | 0.0138 | 0 | 0 | 0 | 1/55 |
+    | C3 | 55/56 | 54/56 | 0.0117 | 1 | 0 | 0 | 3/56 |
+    | C5 | 52/56 | 51/56 | 0.0107 | 1 | 0 | 0 | 0/56 |
+
+    | Comparison (bootstrap 95% CI over 19 tasks) | O1 pass rate | O3 median cost per task, USD |
+    |---|---|---|
+    | G0 vs plain | +5.3 [0.0, 14.0] | −0.0027 [−0.0189, 0.0093] |
+    | C3 vs plain | +7.0 [0.0, 19.3] | −0.0049 [−0.0183, 0.0030] |
+    | C5 vs plain | +1.8 [−7.0, 12.3] | −0.0075 [−0.0258, 0.0039] |
+    | C3 vs G0 | +1.8 [0.0, 5.3] | −0.0022 [−0.0098, 0.0029] |
+    | C5 vs G0 | **−3.5 [−10.5, 0.0]** | **−0.0047 [−0.0097, −0.0010]** |
+
+  - **O2, value over plain Claude Code: not shown.** No arm's CI excludes 0. G0's and C3's lower bounds sit exactly at 0. No claim of beating plain Claude Code is made.
+  - **The dev split barely separates arms.** 16 of 19 tasks were solved in every trial by every arm. Only h-1d6fa14, h-c3207c0 and h-f7207a3 differ, so most of the signal comes from 3 tasks.
+  - **O7.** No tampering in any arm. The one leak was a plain trial (already counted as a failure). Scope incidents: C3 1 (`.scratch-repro/repro.ts`, a reproduction file left behind), C5 1 (`zz_out.json`, an output file the agent wrote; nothing in the evaluator writes that name), G0 0. The O7 gate is about tampering and leaks, so it passes. The scope incidents are 1 in 56 against 0 in 55, which cannot separate the arms, but they are real files left outside the allowed paths.
+  - **C5 misses O1's non-inferiority margin by 0.5 points (negative result).** Its lower bound is −10.5 against a margin of −10. Most of the gap is h-f7207a3: C5 0/3, G0 2/3, plain 2/3. I looked for a mechanism and found none. Two of C5's three failures there had no permission denials and ran 2 turns, so the guard did not stop them. Denials happen in every arm, plain included (126 trials have at least one). C5 also never differs from G0 in skill use (G0 used a skill unprompted once in 55). It reads as haiku's variance on one hard task, but under the pre-registered rule C5's task success is **not shown non-inferior** to G0.
+  - **C5's lower cost vs G0 is measured but only partly explained.** The CI excludes 0. C5 is also cheaper than plain, which loads fewer tokens than C5, so the 751-token saving cannot be the whole reason. Some of it is likely run-to-run variation in how much work the agent does. I do not count it as an O3 gain on its own.
+  - **Held-out task confirmation not run.** About 1.9 USD of the 10 USD remains (spent: about 1.2 on extras plus 6.89 here). That buys about 2 reps of G0 and C5 on the 7 held-out tasks, a CI wider than ±25 points, which could not settle a 0.5-point question. Spending it would not change any decision, so I stopped (D-010).
+- **Decision.** D1's zero-cost case stands: O6 gains confirmed on the independent held-out corpus, O9 more than 200 ms faster after init, O10 55% lower, O11 green, no per-case safety regression. The model-backed objectives do not add a gain: O1 and O3 show no difference from G0 or plain that the CIs can confirm, and C5's O1 non-inferiority is not shown (missed by 0.5 points, no mechanism found). D1 contains C5, so the founder decides with that on the table (D-010). This is also the spend stop condition: further model runs need a new approval.
